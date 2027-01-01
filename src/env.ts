@@ -16,6 +16,14 @@ export const variables = defineEnvVars({
 		description:
 			'The origin the app is opened on (e.g. https://chess.msvens.com), used to build the OAuth callback URL'
 	},
+	SITE_INDEX: {
+		// Anything but the two words fails the start, so a typo can't quietly open or close the site.
+		schema: z
+			.enum(['true', 'false'])
+			.default('false')
+			.transform((value) => value === 'true'),
+		description: 'true lets search engines in; otherwise robots.txt disallows everything'
+	},
 	GOOGLE_CLIENT_ID: { description: 'Google OAuth client ID (admin sign-in)' },
 	GOOGLE_CLIENT_SECRET: { description: 'Google OAuth client secret' },
 	ADMIN_GOOGLE_ID: {

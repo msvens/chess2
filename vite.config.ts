@@ -46,9 +46,8 @@ export default defineConfig({
 		svelteTesting()
 	],
 	server: {
-		// Same port the Next app used, for both `next dev` and `next start`, so the
-		// dev URL, nginx upstream and every bookmark stay unchanged.
-		port: 3001,
+		// 3002, so chess2 runs beside the old chess (3001) during the changeover.
+		port: 3002,
 		strictPort: true,
 		watch: {
 			// `pnpm build` (part of `pnpm check`) rewrites build/index.html, and a
