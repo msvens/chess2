@@ -7,9 +7,6 @@
  * those with results updated in the last 30 days. What goes in, and the XML,
  * is `src/lib/seo/sitemap.ts`.
  *
- * The addresses start with SITE_URL, read from the environment (`.env` in dev).
- * Without it there is no sitemap: it warns and writes nothing.
- *
  * Best-effort, so it can never break a build: if the org data is missing, or
  * SSF does not answer within the timeout, it warns and writes the sitemap
  * without those parts.
@@ -83,11 +80,6 @@ async function readTournaments(): Promise<TournamentDto[]> {
 }
 
 async function main() {
-	const siteUrl = process.env.SITE_URL?.replace(/\/+$/, '');
-	if (!siteUrl) {
-		console.warn('  ⚠ SITE_URL not set: no sitemap written');
-		return;
-	}
 	const out = outPath();
 	const { districts, clubs } = readOrganizations();
 	const tournaments = await readTournaments().catch((err: unknown) => {
@@ -97,7 +89,7 @@ async function main() {
 
 	const entries = sitemapEntries({ districts, clubs, tournaments });
 	const temp = `${out}.tmp`;
-	fs.writeFileSync(temp, toSitemapXml(entries, siteUrl));
+	fs.writeFileSync(temp, toSitemapXml(entries));
 	fs.renameSync(temp, out);
 
 	const results = entries.filter((e) => e.path.startsWith('/results/')).length;

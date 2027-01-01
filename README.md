@@ -49,7 +49,7 @@ pnpm build              # Node server in build/, run it with `pnpm start`
 ```
 
 `/robots.txt` is a route. It shuts search engines out unless `SITE_INDEX=true`, so a beta never
-competes with chess.msvens.com in search; with it, it points them to `$SITE_URL/sitemap.xml`, which
+competes with chess.msvens.com in search; with it, it points them to `/sitemap.xml`, which
 the build generates
 (`pnpm generate:sitemap`, run by `prebuild`): the fixed pages, districts, active clubs and the
 groups of ongoing, upcoming and recently updated tournaments. It is not tracked. The script can

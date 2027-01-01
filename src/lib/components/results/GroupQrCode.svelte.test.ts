@@ -4,9 +4,9 @@ import { encode } from 'uqr';
 import GroupQrCode from './GroupQrCode.svelte';
 
 describe('GroupQrCode', () => {
-	it('encodes the address of the page on the host serving it', () => {
+	it('encodes the public address of the page, whatever host serves it', () => {
 		const { container } = render(GroupQrCode, { path: '/results/7457/12345' });
-		const qr = encode(`${location.origin}/results/7457/12345`, { border: 2 });
+		const qr = encode('https://chess.msvens.com/results/7457/12345', { border: 2 });
 
 		expect(screen.getByRole('img')).toBeInTheDocument();
 		expect(container.querySelector('path')!.getAttribute('d')!.match(/M/g)).toHaveLength(

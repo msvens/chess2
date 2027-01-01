@@ -148,10 +148,11 @@ district lists (`DataUpdated`), and `scripts/fetch-organizations.js` records eac
 `club-geocodes.json`) **are** tracked: they are expensive to rebuild.
 
 `static/sitemap.xml` is **generated** by `scripts/generate-sitemap.ts` (in `prebuild`, best-effort)
-and gitignored; what goes in is `src/lib/seo/sitemap.ts`, and its addresses start with `SITE_URL`.
+and gitignored; what goes in is `src/lib/seo/sitemap.ts`.
 `/robots.txt` is a route (`src/routes/robots.txt/`, rules in `$lib/seo/robots.ts`): `Disallow: /` unless
-`SITE_INDEX=true`, so the beta never competes with chess.msvens.com in search. The site's own address
-in the browser (QR codes, print) is `location.origin`, never a constant.
+`SITE_INDEX=true`, so the beta never competes with chess.msvens.com in search. The public address (sitemap, QR
+codes, print) stays the constant `SITE_URL` = chess.msvens.com on the beta too: chess2 takes that
+address over at cutover, and until then the beta's codes lead to chess's same pages.
 
 # Page titles
 

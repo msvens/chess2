@@ -9,7 +9,7 @@
 import { createServer, type ViteDevServer } from 'vite';
 
 /**
- * The suite's own port, not dev's 3001, so it runs alongside `pnpm dev`. The
+ * The suite's own port, not dev's 3002, so it runs alongside `pnpm dev`. The
  * rest of the server, proxy included, is vite.config.ts as dev uses it.
  */
 const TEST_PORT = 3901;

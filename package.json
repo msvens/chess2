@@ -24,7 +24,7 @@
 		"test:integration": "TZ=Europe/Stockholm vitest run --config vitest.integration.config.ts --retry=2",
 		"translations:check": "tsx scripts/check-translations.ts",
 		"generate:changelog": "tsx scripts/generate-changelog.ts",
-		"generate:sitemap": "tsx --env-file-if-exists=.env scripts/generate-sitemap.ts",
+		"generate:sitemap": "tsx scripts/generate-sitemap.ts",
 		"geocode:build": "tsx scripts/build-geocodes.ts",
 		"geocode:clubs": "tsx scripts/geocode-clubs.ts",
 		"data:clubs": "node --env-file-if-exists=.env scripts/fetch-organizations.js",

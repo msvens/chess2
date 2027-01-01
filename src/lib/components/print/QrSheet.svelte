@@ -6,6 +6,7 @@
 	 */
 	import type { Snippet } from 'svelte';
 	import GroupQrCode from '$lib/components/results/GroupQrCode.svelte';
+	import { SITE_URL } from '$lib/seo/sitemap';
 	import { language } from '$lib/stores/language.svelte';
 	import { getTranslation } from '$lib/translations';
 
@@ -21,7 +22,7 @@
 	let { path, sheetHeader, groupSuffix }: QrSheetProps = $props();
 
 	let print = $derived(getTranslation(language.current).pages.tournamentResults.print);
-	let shown = $derived(`${location.host}${path}`);
+	let shown = $derived(`${SITE_URL}${path}`.replace(/^https?:\/\//, ''));
 </script>
 
 <!-- Paper: black on white, the same in every theme. -->

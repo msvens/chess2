@@ -54,10 +54,10 @@ describe('PrintableTournament', () => {
 		document.body.innerHTML = '';
 		setup([group({}), group({ group: classGroup(101, 'Grupp B'), multipleGroups: true })], 1, true);
 		expect(screen.getAllByRole('img')).toHaveLength(2);
-		expect(screen.getByText(`${location.host}/results/5835/100`)).toBeInTheDocument();
-		expect(screen.getByText(`${location.host}/results/5835/101`)).toBeInTheDocument();
+		expect(screen.getByText('chess.msvens.com/results/5835/100')).toBeInTheDocument();
+		expect(screen.getByText('chess.msvens.com/results/5835/101')).toBeInTheDocument();
 		// Each group's code follows its own standings.
-		expect(pages()[2].textContent).toContain(`${location.host}/results/5835/100`);
+		expect(pages()[2].textContent).toContain('chess.msvens.com/results/5835/100');
 	});
 
 	it('prints the rating of the type the round was rated under', () => {

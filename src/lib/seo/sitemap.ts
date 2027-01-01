@@ -15,6 +15,8 @@ import { isGrandPrix } from '@msvens/schack-se-sdk';
 import type { ClubDTO, DistrictDTO, TournamentClassDto, TournamentDto } from '$lib/api';
 import { filterClubs } from '../organizations/clubFilter';
 
+export const SITE_URL = 'https://chess.msvens.com';
+
 /** Pages with fixed addresses. Redirect-only routes (`/guide`, `/junior`, …) are left out. */
 export const FIXED_PAGES = [
 	'/',
@@ -106,10 +108,9 @@ const escapeXml = (text: string) =>
 		.replaceAll('"', '&quot;')
 		.replaceAll("'", '&apos;');
 
-/** `siteUrl` is the public origin the addresses start with, e.g. `https://chess.msvens.com`. */
-export function toSitemapXml(entries: SitemapEntry[], siteUrl: string): string {
+export function toSitemapXml(entries: SitemapEntry[]): string {
 	const urls = entries.map(({ path, lastmod }) => {
-		const loc = `<loc>${escapeXml(`${siteUrl}${path}`)}</loc>`;
+		const loc = `<loc>${escapeXml(`${SITE_URL}${path}`)}</loc>`;
 		return lastmod ? `  <url>${loc}<lastmod>${lastmod}</lastmod></url>` : `  <url>${loc}</url>`;
 	});
 	return [
