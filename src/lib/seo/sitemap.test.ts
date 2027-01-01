@@ -64,16 +64,21 @@ describe('sitemapEntries', () => {
 });
 
 describe('toSitemapXml', () => {
+	const SITE = 'https://site.example';
+
 	it('writes a urlset with absolute addresses and lastmod where known', () => {
-		const xml = toSitemapXml([{ path: '/' }, { path: '/results/1/10', lastmod: '2026-11-15' }]);
+		const xml = toSitemapXml(
+			[{ path: '/' }, { path: '/results/1/10', lastmod: '2026-11-15' }],
+			SITE
+		);
 		expect(xml).toContain('<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">');
-		expect(xml).toContain('<url><loc>https://chess.msvens.com/</loc></url>');
+		expect(xml).toContain('<url><loc>https://site.example/</loc></url>');
 		expect(xml).toContain(
-			'<url><loc>https://chess.msvens.com/results/1/10</loc><lastmod>2026-11-15</lastmod></url>'
+			'<url><loc>https://site.example/results/1/10</loc><lastmod>2026-11-15</lastmod></url>'
 		);
 	});
 
 	it('escapes what XML would misread', () => {
-		expect(toSitemapXml([{ path: '/a?b=1&c=2' }])).toContain('/a?b=1&amp;c=2');
+		expect(toSitemapXml([{ path: '/a?b=1&c=2' }], SITE)).toContain('/a?b=1&amp;c=2');
 	});
 });

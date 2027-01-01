@@ -11,7 +11,7 @@ describe('QrSheet', () => {
 		expect(screen.getByRole('heading', { name: 'Test Open' })).toBeInTheDocument();
 		expect(screen.getByRole('img')).toBeInTheDocument();
 		expect(screen.getByText('Skanna för att följa resultaten')).toBeInTheDocument();
-		expect(screen.getByText('chess.msvens.com/results/5835/100')).toBeInTheDocument();
+		expect(screen.getByText(`${location.host}/results/5835/100`)).toBeInTheDocument();
 	});
 
 	it('names the group when the class has several', () => {

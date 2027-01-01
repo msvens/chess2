@@ -4,11 +4,11 @@
 	 * the playing hall. Just the code, as large as the header can take: no
 	 * frame, no address, no close button (the page's toggle hides it).
 	 *
-	 * The code always holds the public address, whichever host the page is
-	 * served from: a localhost or preview address is no use on a phone.
+	 * The code holds the address of the host serving the page, so the beta's
+	 * codes lead to the beta. In dev that is a localhost address, which a phone
+	 * can't open.
 	 */
 	import QrCode from '$lib/components/ui/QrCode.svelte';
-	import { SITE_URL } from '$lib/seo/sitemap';
 	import { language } from '$lib/stores/language.svelte';
 	import { getTranslation } from '$lib/translations';
 
@@ -24,4 +24,4 @@
 	let label = $derived(getTranslation(language.current).pages.tournamentResults.qrCode.label);
 </script>
 
-<QrCode value="{SITE_URL}{path}" {label} class="shrink-0 {cls}" />
+<QrCode value="{location.origin}{path}" {label} class="shrink-0 {cls}" />

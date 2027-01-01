@@ -1,28 +1,28 @@
 # Project Context
 
-SvelteKit frontend for **msvens chess** — a tournament portal for Swedish chess (calendar,
-live and historical results, player ratings, Elo tooling), live at chess.msvens.com. A staged
-migration of the Next.js frontend (`../sthlmschack-reimagined`) to Svelte 5, ported
-hardest-first. Client-rendered SPA on a SvelteKit Node server (adapter-node), reads the Svenska
-Schackförbundet API via `@msvens/schack-se-sdk` (pinned to a git tag, not npm), served behind nginx
-in production.
+**chess2**, the server-backed successor of **msvens chess** (`../chess`), the tournament portal for
+Swedish chess at chess.msvens.com (calendar, live and historical results, player ratings, Elo
+tooling). Copied from chess with its history; chess is in maintenance mode (critical fixes and SDK
+bumps only, cherry-picked here), and features go to chess2. chess2 runs on its own beta subdomain,
+not indexed, until it is at least as good everywhere, then takes over chess.msvens.com.
 
-The Next app stays runnable for side-by-side diffing until cutover; its
-`docs/SVELTE_MIGRATION_ASSESSMENT.md` holds the measured Next-coupling census.
+Client-rendered SPA on a SvelteKit Node server (adapter-node), reads the Svenska Schackförbundet API
+via `@msvens/schack-se-sdk` (pinned to a git tag, not npm), served behind nginx in production. The
+work here is moving the browser's aggregation onto that server, page by page.
 
 # Commands
 
 - Gate (run before committing): `pnpm check` # svelte-check + lint + test + build
-- Dev server: `pnpm dev` — **port 3001**, the same port the Next app used, so the dev URL and
-  the nginx upstream are unchanged. Open http://localhost:3001. Vite proxies `/api/*`; there is
-  no local nginx.
+- Dev server: `pnpm dev` — **port 3002**, so it runs beside the old chess (3001). Open it
+  through the local nginx at http://localhost:8064 (`BETTER_AUTH_URL`): sign-in answers 404 on any
+  other origin, :3002 included. A proxy in front must send the browser's `Host`.
 - Build / run the built server: `pnpm build` · `pnpm start` (`PORT` picks the port)
 - Type/component check: `pnpm check:svelte` · Lint: `pnpm lint` · Format: `pnpm format`
 - Test: `pnpm test` (Vitest, jsdom) · watch: `pnpm test:watch`
 - Live upstream contract tests: `pnpm test:integration` (excluded from `pnpm test`)
 - Refresh org data: see `static/data/` below
 - Database: `pnpm db:migrate` (apply migrations) · `pnpm db:generate --name <what>` (after a schema
-  change) · `pnpm db:studio`. Dev needs a local Postgres: `createdb chess`, copy `.env.example` to
+  change) · `pnpm db:studio`. Dev needs a local Postgres: `createdb chess2`, copy `.env.example` to
   `.env`, then `pnpm db:migrate`. `pnpm build` and the server refuse to start without `DATABASE_URL`.
 
 # Conventions
@@ -148,7 +148,10 @@ district lists (`DataUpdated`), and `scripts/fetch-organizations.js` records eac
 `club-geocodes.json`) **are** tracked: they are expensive to rebuild.
 
 `static/sitemap.xml` is **generated** by `scripts/generate-sitemap.ts` (in `prebuild`, best-effort)
-and gitignored; what goes in is `src/lib/seo/sitemap.ts`. `static/robots.txt` is tracked.
+and gitignored; what goes in is `src/lib/seo/sitemap.ts`, and its addresses start with `SITE_URL`.
+`/robots.txt` is a route (`src/routes/robots.txt/`, rules in `$lib/seo/robots.ts`): `Disallow: /` unless
+`SITE_INDEX=true`, so the beta never competes with chess.msvens.com in search. The site's own address
+in the browser (QR codes, print) is `location.origin`, never a constant.
 
 # Page titles
 
