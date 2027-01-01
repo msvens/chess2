@@ -1,5 +1,6 @@
 <script lang="ts">
 	/** District detail: contact info, a district switcher, and its rating list. */
+	import DataUpdated from '$lib/components/organizations/DataUpdated.svelte';
 	import { Link, Notice } from '@msvens/mellow-ui';
 	import { page } from '$app/state';
 	import NotFound from '$lib/components/layout/NotFound.svelte';
@@ -49,6 +50,7 @@
 					<Link href={district.url}>{district.url}</Link>
 				{/if}
 			</div>
+			<DataUpdated class="-mt-4" />
 		{/if}
 
 		<DistrictSelector selectedDistrictId={districtId} />

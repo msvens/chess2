@@ -1,5 +1,6 @@
 <script lang="ts">
 	/** Club detail: contact info, parent district, and the club's rating list. */
+	import DataUpdated from '$lib/components/organizations/DataUpdated.svelte';
 	import { page } from '$app/state';
 	import NotFound from '$lib/components/layout/NotFound.svelte';
 	import PageLayout from '$lib/components/layout/PageLayout.svelte';
@@ -72,6 +73,7 @@
 				<InfoField label={org.email} value={club.email || '-'} />
 				<InfoField label={org.schoolClub} value={club.schoolClub === 1 ? org.yes : org.no} />
 			</div>
+			<DataUpdated class="-mt-4" />
 
 			{#if club.vbdescr}
 				<TextDisplay

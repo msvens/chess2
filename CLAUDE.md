@@ -3,8 +3,9 @@
 SvelteKit frontend for **msvens chess** — a tournament portal for Swedish chess (calendar,
 live and historical results, player ratings, Elo tooling), live at chess.msvens.com. A staged
 migration of the Next.js frontend (`../sthlmschack-reimagined`) to Svelte 5, ported
-hardest-first. Static SPA (client-rendered), reads the Svenska Schackförbundet API via
-`@msvens/schack-se-sdk` (pinned to a git tag, not npm), served behind nginx in production.
+hardest-first. Client-rendered SPA on a SvelteKit Node server (adapter-node), reads the Svenska
+Schackförbundet API via `@msvens/schack-se-sdk` (pinned to a git tag, not npm), served behind nginx
+in production.
 
 The Next app stays runnable for side-by-side diffing until cutover; its
 `docs/SVELTE_MIGRATION_ASSESSMENT.md` holds the measured Next-coupling census.
@@ -15,11 +16,14 @@ The Next app stays runnable for side-by-side diffing until cutover; its
 - Dev server: `pnpm dev` — **port 3001**, the same port the Next app used, so the dev URL and
   the nginx upstream are unchanged. Open http://localhost:3001. Vite proxies `/api/*`; there is
   no local nginx.
-- Build / preview: `pnpm build` · `pnpm preview`
+- Build / run the built server: `pnpm build` · `pnpm start` (`PORT` picks the port)
 - Type/component check: `pnpm check:svelte` · Lint: `pnpm lint` · Format: `pnpm format`
 - Test: `pnpm test` (Vitest, jsdom) · watch: `pnpm test:watch`
 - Live upstream contract tests: `pnpm test:integration` (excluded from `pnpm test`)
 - Refresh org data: see `static/data/` below
+- Database: `pnpm db:migrate` (apply migrations) · `pnpm db:generate --name <what>` (after a schema
+  change) · `pnpm db:studio`. Dev needs a local Postgres: `createdb chess`, copy `.env.example` to
+  `.env`, then `pnpm db:migrate`. `pnpm build` and the server refuse to start without `DATABASE_URL`.
 
 # Conventions
 
@@ -35,10 +39,10 @@ The Next app stays runnable for side-by-side diffing until cutover; its
   `/api/chess/v1`; `index.ts` re-exports the SDK. Import via the `$lib` alias. SDK methods
   return `ApiResponse<T>` (`{ data?, error?, status }`) and **never throw** — check
   `response.data` / `response.status`.
-- **Rendering**: static SPA — `ssr = false` / `prerender = false` in `src/routes/+layout.ts`,
-  `adapter-static` with `fallback: 'index.html'`. Keep data fetching client-side — **no server
-  `load`**, no `+page.server.ts` / `+server.ts`; under adapter-static they work in dev and
-  vanish in prod.
+- **Rendering**: client-rendered — `ssr = false` / `prerender = false` in `src/routes/+layout.ts`,
+  on `adapter-node`. Public pages fetch their data client-side (no server `load`). Server code
+  lives under `$lib/server/` and is reached through `+server.ts` routes under `/api`, and through
+  the `/admin` page's server load and form actions.
 - **Shared UI: `@msvens/mellow-ui`** (pinned to a git tag). Buttons, links, the navbar and footer,
   fields, dropdowns, tabs, tables, notices, popovers and the theme store come from it. **Check its `COMPONENTS.md`
   (`node_modules/@msvens/mellow-ui/COMPONENTS.md`) before creating a UI component.** If one lacks
@@ -74,15 +78,24 @@ The Next app stays runnable for side-by-side diffing until cutover; its
 
 # The `/api` proxy is mandatory
 
-SSF answers a CORS preflight with **403**, and the SDK sets `Content-Type: application/json` on
+SSF's CORS preflight grants no access, and the SDK sets `Content-Type: application/json` on
 every request (including bodyless GETs), which forces one. Calling SSF directly from the browser
-cannot work. Dev: the Vite proxy in `vite.config.ts`. Prod: nginx.
+cannot work.
 
-**Never normalise trailing slashes in either proxy.** The SSF API is inconsistent: GET endpoints
-404 _with_ a trailing slash, its one POST (`/player/list/`) 404s _without_. The SDK emits the correct form per endpoint, so a
-"helpful" proxy rewrite is the only way to break it. `src/lib/api/__tests__/upstream.integration.test.ts`
-guards the GET side on a daily schedule; the POST's slash is covered by the SDK's live
-`getPlayerList` test (`__tests__/players.test.ts`).
+**SSF goes through the app's own caching proxy**, `src/routes/api/chess/v1/[...path]/+server.ts` with
+the logic in `$lib/server/ssf/`, the same code in dev and prod (no Vite proxy for it). It serves every
+visitor from one in-memory cache with a TTL per endpoint (`policy.ts`: finished tournaments long; a group's
+results only 5 s until it ended more than 3 days ago, so live following stays as fresh as before —
+never make that depend on SSF's unreliable status or dates alone), sends at most 8 calls to SSF at a time, serves the last good answer
+while SSF fails, and answers `POST /player/list/` pair by pair from the same cache. Only the
+endpoints the SDK emits are allowed through; add a new SDK endpoint to `policy.ts` or it 404s.
+Answers carry `X-Cache: HIT | MISS | STALE`.
+
+**Never normalise trailing slashes.** The SSF API is inconsistent: GET endpoints 404 _with_ a
+trailing slash, its one POST (`/player/list/`) 404s _without_. The SDK emits the correct form per
+endpoint, and the route exports `trailingSlash = 'ignore'` so SvelteKit passes it through untouched.
+`src/lib/api/__tests__/upstream.integration.test.ts` guards SSF's side on a daily schedule;
+`proxy.integration.test.ts` guards the route's.
 
 **FIDE data is mfide under `/api/fide`.** mfide needs an API key, which production nginx adds;
 the key must never reach the browser or this repo. `fide.ts` constructs `MfideService('/api/fide')`
@@ -96,11 +109,42 @@ the official JGP standings (current season only) read by `src/lib/api/sthlm.ts`.
 No CORS headers upstream, so always go through the proxy. Same slash rule as SSF: it 404s _with_ a
 trailing slash; `upstream.integration.test.ts` guards that too.
 
+# Database
+
+Postgres via Drizzle (`drizzle-orm/postgres-js`), for what must survive a restart: data refresh
+times (`data_refresh`) and site settings (`setting`). **Never SSF data** — that is only cached in
+memory by the SSF proxy. Schema in `src/lib/server/db/schema.ts`; services beside it in
+`$lib/server/` (`dataRefresh.ts`, `settings.ts`). Env vars are declared and validated in
+`src/env.ts` and read from `$app/env/private`.
+
+Migrations in `drizzle/migrations/` are generated, committed and never edited; they run as a deploy
+step (`pnpm db:migrate`), never on server start. Service tests use an in-memory PGlite with the real
+migrations: `vi.mock('$lib/server/db/client', () => import('$lib/server/testing/testDb'))`, and a
+`// @vitest-environment node` first line (as every server test has).
+
+# Sign-in and admin
+
+better-auth with Google (`$lib/server/auth/`), sessions in Postgres. The only account that can do
+anything signed in is the admin: the user linked to the Google account `ADMIN_GOOGLE_ID` (from the
+environment, never stored). Who may reach what is the pure function `checkRequest` in
+`$lib/server/auth/guard.ts` (tested in `guard.test.ts`); `hooks.server.ts` only applies it, and every
+admin load and action also calls `requireAdmin`. Everything outside `/admin` stays public.
+
+`/admin` shows the SSF cache (with clearing a tournament or player after a correction), the club data's
+refresh times and the site theme. The theme (a mellow-ui theme, `$lib/siteThemes.ts`) is stored in
+`setting`, held in memory, and written into `app.html`'s `%chess.ui-theme%` by `hooks.server.ts`, so
+it is in place before first paint. Light/dark stays each visitor's choice in localStorage.
+
+Sign-in only works on the origin in `BETTER_AUTH_URL`; a proxy in front must keep the port in `Host`
+(nginx: `proxy_set_header Host $http_host;`), and production needs `ORIGIN`.
+
 # `static/data/`
 
 Club and district data is static JSON loaded once at startup, then queried synchronously.
 `organizations-all.json` (~19 MB), `clubs-by-district.json` and `districts.json` are
-**gitignored** — regenerated on deploy. The geocode caches (`geocodes.json`,
+**gitignored** — regenerated on deploy and daily. Its `fetchedAt` is shown under the club and
+district lists (`DataUpdated`), and `scripts/fetch-organizations.js` records each run in
+`data_refresh` when `DATABASE_URL` is set (best-effort). The geocode caches (`geocodes.json`,
 `club-geocodes.json`) **are** tracked: they are expensive to rebuild.
 
 `static/sitemap.xml` is **generated** by `scripts/generate-sitemap.ts` (in `prebuild`, best-effort)
@@ -111,13 +155,16 @@ and gitignored; what goes in is `src/lib/seo/sitemap.ts`. `static/robots.txt` is
 Every page sets its `<title>` and meta description through `PageHead`
 (`$lib/components/layout/PageHead.svelte`), never a hand-written `<svelte:head><title>`. While a page
 loads, its title names the section ("Resultat", "Spelare"), never "not found". `NotFound` adds
-`noindex`, because production answers every path with 200.
+`noindex`, because a route whose id matches nothing (a missing player or tournament) still answers
+200; only a path with no matching route gets a 404.
 
 # Deployment
 
-Production serves the built static files directly from nginx, which also terminates the
-two `/api/*` proxies the app calls client-side. There is no application server. The live
-configuration is maintained outside this repo.
+Production runs the built Node server (`pnpm start`) behind nginx. nginx serves `/data/` and
+`/sitemap.xml` from disk (the daily org update rewrites them) and still terminates the
+`/api/fide` and `/api/sthlm/v1` proxies; everything else, including `/api/chess/v1`, goes to the Node
+server.
+`/api/health` answers `{ ok: true }`. The live configuration is maintained outside this repo.
 
 # Behavior Rules
 

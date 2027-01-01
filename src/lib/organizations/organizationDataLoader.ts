@@ -11,6 +11,8 @@
 import type { DistrictDTO, ClubDTO } from '$lib/api';
 
 export interface OrganizationData {
+	/** When the data was downloaded from SSF (ISO timestamp), written by scripts/fetch-organizations.js. */
+	fetchedAt?: string;
 	districts: DistrictDTO[];
 	clubsByDistrict: {
 		districtId: number;

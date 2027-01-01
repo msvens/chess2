@@ -1,5 +1,9 @@
 @import 'tailwindcss';
 @import '@msvens/mellow-ui/theme.css';
+/* The themes the admin can pick for the whole site (hooks.server.ts sets data-ui-theme). */
+@import '@msvens/mellow-ui/themes/crisp.css';
+@import '@msvens/mellow-ui/themes/soft.css';
+@import '@msvens/mellow-ui/themes/brutal.css';
 
 /*
  * Geist, self-hosted: chess's own fonts, used unless a mellow-ui theme names one.
@@ -7,6 +11,8 @@
  */
 @import '@fontsource-variable/geist';
 @import '@fontsource-variable/geist-mono';
+@import '@fontsource-variable/figtree'; /* Soft */
+@import '@fontsource-variable/space-grotesk'; /* Brutal */
 
 @theme inline {
 	--font-sans: var(--ui-font, 'Geist Variable', ui-sans-serif, system-ui, sans-serif);
@@ -16,7 +22,8 @@
 /* Class-based dark mode comes from mellow-ui's theme.css: the pre-paint script in
    app.html and the theme store toggle `.dark` on <html>. */
 
-:root:not([data-ui-theme]) {
+:root:not([data-ui-theme]),
+:root[data-ui-theme='mellow'] {
 	/* Keeps the shadow chess has always had on dropdown buttons, in the default
 	   theme only: another theme decides its own. */
 	--ui-dropdown-shadow: var(--shadow-lg);

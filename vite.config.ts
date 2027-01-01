@@ -1,19 +1,18 @@
 import tailwindcss from '@tailwindcss/vite';
 import { defineConfig } from 'vitest/config';
-import adapter from '@sveltejs/adapter-static';
+import adapter from '@sveltejs/adapter-node';
 import { sveltekit } from '@sveltejs/kit/vite';
 import { svelteTesting } from '@testing-library/svelte/vite';
 import { fileURLToPath } from 'node:url';
 
-// Upstreams. In production nginx owns these prefixes; in dev the Vite
-// proxy below stands in for it, so the app always talks to same-origin
-// /api/* and never needs CORS.
+// Upstreams. The app always talks to same-origin /api/* and never needs CORS.
 //
-// The proxy is NOT optional: SSF answers a CORS preflight with 403, and the SDK
-// sets `Content-Type: application/json` on every request (including bodyless
-// GETs), which forces one. Direct browser calls therefore cannot work.
-const SSF_API = 'https://member.schack.se';
-const SSF_API_PREFIX = '/public/api/v1';
+// SSF (/api/chess/v1) is not proxied here: the app's own server route
+// (src/routes/api/chess/v1) answers it, caching in front of SSF, in dev and in
+// production alike. A proxy here would run before SvelteKit and bypass it.
+//
+// The two below are owned by nginx in production; in dev the Vite proxy stands
+// in for it.
 // Stockholms Schackförbund (standings etc.). No CORS headers upstream, so it is
 // proxied the same way; it also 404s on a trailing slash, so no normalisation.
 const STHLM_API = 'https://verktyg.stockholmsschack.se';
@@ -33,8 +32,14 @@ export default defineConfig({
 				runes: ({ filename }) =>
 					filename.split(/[/\\]/).includes('node_modules') ? undefined : true
 			},
-			// Static SPA: single fallback page, all routing/rendering happens client-side.
-			adapter: adapter({ fallback: 'index.html' })
+			// A Node server (`pnpm start`). Pages still render in the browser only
+			// (`ssr = false` in the root layout); the server serves the shell and /api.
+			adapter: adapter(),
+			experimental: {
+				// Env vars are declared in src/env.ts and imported from $app/env/private, so
+				// their types don't depend on the local .env or shell.
+				explicitEnvironmentVariables: true
+			}
 		}),
 		// Renders Svelte components into jsdom for @testing-library/svelte tests
 		// (resolve.conditions tweak + auto-cleanup between tests). Test-only.
@@ -53,16 +58,9 @@ export default defineConfig({
 			ignored: [`${fileURLToPath(new URL('./build', import.meta.url))}/**`]
 		},
 		proxy: {
-			// IMPORTANT: these rewrites substitute the prefix and nothing else. Do not
-			// add slash normalisation here or in nginx. The SSF API is inconsistent —
-			// GET endpoints 404 WITH a trailing slash, and its one POST (/player/list/)
-			// 404s WITHOUT one. The SDK already emits the correct form per endpoint, so
-			// the only way to break it is for a proxy to "helpfully" canonicalise.
-			'/api/chess/v1': {
-				target: SSF_API,
-				changeOrigin: true,
-				rewrite: (path) => path.replace(/^\/api\/chess\/v1/, SSF_API_PREFIX)
-			},
+			// IMPORTANT: the rewrite substitutes the prefix and nothing else. Do not
+			// add slash normalisation here or in nginx: the Stockholm API 404s WITH a
+			// trailing slash, as SSF's GET endpoints do.
 			'/api/sthlm/v1': {
 				target: STHLM_API,
 				changeOrigin: true,

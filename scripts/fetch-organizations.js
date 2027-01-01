@@ -8,6 +8,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execSync } from 'node:child_process';
+import postgres from 'postgres';
 
 const API_BASE = 'https://member.schack.se/public/api/v1';
 
@@ -25,6 +26,28 @@ function formatBytes(bytes) {
 	const sizes = ['Bytes', 'KB', 'MB'];
 	const i = Math.floor(Math.log(bytes) / Math.log(k));
 	return Math.round((bytes / Math.pow(k, i)) * 100) / 100 + ' ' + sizes[i];
+}
+
+/**
+ * Note this run in the app's database (the data_refresh table), so the site can tell how fresh the
+ * club data is. Best-effort: without DATABASE_URL, or if the database is unreachable, the refresh
+ * itself still counts; the data files are what the site serves.
+ */
+async function recordRefresh(ok, details) {
+	const url = process.env.DATABASE_URL;
+	if (!url) {
+		console.log('   (DATABASE_URL not set: refresh not recorded)');
+		return;
+	}
+	const sql = postgres(url, { max: 1 });
+	try {
+		await sql`insert into data_refresh (source, ok, details) values ('organizations', ${ok}, ${sql.json(details)})`;
+		console.log('   ✅ Refresh recorded');
+	} catch (err) {
+		console.warn('   ⚠️  Could not record the refresh:', err.message);
+	} finally {
+		await sql.end();
+	}
 }
 
 function formatTime(ms) {
@@ -118,6 +141,8 @@ async function main() {
 	fs.writeFileSync(allDataFile, JSON.stringify(allData, null, 2));
 	console.log(`   ✅ ${allDataFile}`);
 
+	await recordRefresh(true, { districts: districts.length, clubs: totalClubs });
+
 	// Final summary
 	const totalTime = Date.now() - startTime;
 	console.log('\n' + '='.repeat(60));
@@ -152,7 +177,8 @@ async function main() {
 	console.log('\n✨ Done! Check the static/data/ directory for JSON files.\n');
 }
 
-main().catch((error) => {
+main().catch(async (error) => {
 	console.error('❌ Error:', error.message);
+	await recordRefresh(false, { error: error.message });
 	process.exit(1);
 });

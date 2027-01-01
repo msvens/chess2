@@ -27,6 +27,8 @@ export class OrganizationsState {
 	districts = $state<DistrictDTO[]>([]);
 	loading = $state(true);
 	error = $state<string | null>(null);
+	/** When the data was downloaded from SSF (ISO timestamp), or null if unknown (or not loaded yet). */
+	fetchedAt = $state<string | null>(null);
 
 	/**
 	 * Indexed lookups, or null until `load()` has run.
@@ -49,6 +51,7 @@ export class OrganizationsState {
 			const data = await loadOrganizationData();
 			const lookups = createOrganizationLookups(data);
 			this.districts = data.districts;
+			this.fetchedAt = data.fetchedAt ?? null;
 			this.#lookups = lookups;
 		} catch (err) {
 			// Let a retry happen if this failed.

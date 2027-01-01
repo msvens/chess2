@@ -196,6 +196,50 @@ export interface Translations {
 			resultCount: string;
 		};
 	};
+	/** Sign-in, for the admin only (for now). */
+	signin: {
+		title: string;
+		intro: string;
+		google: string;
+		failed: string;
+	};
+	/** The admin page: SSF cache, data refresh, site theme. */
+	admin: {
+		title: string;
+		signedInAs: string;
+		signOut: string;
+		cache: {
+			title: string;
+			/** `{entries}`, `{size}`, `{since}` */
+			summary: string;
+			/** `{hits}`, `{misses}`, `{stale}`, `{calls}`, `{errors}` */
+			traffic: string;
+			tournamentId: string;
+			clearTournament: string;
+			playerId: string;
+			clearPlayer: string;
+			clearAll: string;
+			/** `{count}` */
+			cleared: string;
+			badId: string;
+		};
+		data: {
+			title: string;
+			organizations: string;
+			never: string;
+			/** `{date}` */
+			lastOk: string;
+			/** `{date}`, `{error}` */
+			lastFailed: string;
+		};
+		theme: {
+			title: string;
+			intro: string;
+			save: string;
+			saved: string;
+			names: Record<'mellow' | 'crisp' | 'soft' | 'brutal', string>;
+		};
+	};
 	/** A page or an ID that doesn't exist, and the error page. */
 	notFound: {
 		title: string;
@@ -848,6 +892,8 @@ export interface Translations {
 			/** Shown when the id in the URL matches no club/district. */
 			clubNotFound: string;
 			districtNotFound: string;
+			/** Under the club and district data; `{date}` is when it was last downloaded from SSF. */
+			dataUpdated: string;
 			ratingList: {
 				title: string;
 				dateLabel: string;
@@ -1114,6 +1160,45 @@ const translations: Record<Language, Translations> = {
 				filterPlaceholder: 'Type to filter...',
 				noResults: 'No results found',
 				resultCount: '{shown} of {total}'
+			}
+		},
+		signin: {
+			title: 'Sign in',
+			intro: 'Sign-in is for the site admin only, for now.',
+			google: 'Sign in with Google',
+			failed: 'Sign-in failed. Try again.'
+		},
+		admin: {
+			title: 'Admin',
+			signedInAs: 'Signed in as {email}',
+			signOut: 'Sign out',
+			cache: {
+				title: 'SSF cache',
+				summary: '{entries} answers, {size}, since {since}',
+				traffic:
+					'{hits} hits, {misses} misses, {stale} stale · {calls} calls to SSF, {errors} failed in the last hour',
+				tournamentId: 'Tournament id',
+				clearTournament: 'Clear tournament',
+				playerId: 'Member id',
+				clearPlayer: 'Clear player',
+				clearAll: 'Clear everything',
+				cleared: '{count} answers cleared',
+				badId: 'Enter an id (a number)'
+			},
+			data: {
+				title: 'Data',
+				organizations: 'Clubs and districts',
+				never: 'No refresh recorded yet',
+				lastOk: 'Last refreshed {date}',
+				lastFailed: 'The latest refresh failed on {date}: {error}'
+			},
+			theme: {
+				title: 'Site theme',
+				intro:
+					'The look of the whole site, for every visitor. Light or dark stays each visitor’s own choice.',
+				save: 'Save',
+				saved: 'Saved. Reload a page to see it.',
+				names: { mellow: 'Mellow (default)', crisp: 'Crisp', soft: 'Soft', brutal: 'Brutal' }
 			}
 		},
 		notFound: {
@@ -1714,6 +1799,7 @@ const translations: Record<Language, Translations> = {
 				yes: 'Yes',
 				no: 'No',
 				clubNotFound: 'Club not found',
+				dataUpdated: 'Club data from the Swedish Chess Federation, updated {date}',
 				districtNotFound: 'District not found',
 				loading: 'Loading...',
 				ratingList: {
@@ -1979,6 +2065,45 @@ const translations: Record<Language, Translations> = {
 				filterPlaceholder: 'Skriv för att filtrera...',
 				noResults: 'Inga träffar',
 				resultCount: '{shown} av {total}'
+			}
+		},
+		signin: {
+			title: 'Logga in',
+			intro: 'Inloggning är bara för sajtens administratör, än så länge.',
+			google: 'Logga in med Google',
+			failed: 'Inloggningen misslyckades. Försök igen.'
+		},
+		admin: {
+			title: 'Admin',
+			signedInAs: 'Inloggad som {email}',
+			signOut: 'Logga ut',
+			cache: {
+				title: 'SSF-cache',
+				summary: '{entries} svar, {size}, sedan {since}',
+				traffic:
+					'{hits} träffar, {misses} missar, {stale} gamla · {calls} anrop till SSF, {errors} misslyckade senaste timmen',
+				tournamentId: 'Turnerings-id',
+				clearTournament: 'Rensa turnering',
+				playerId: 'Medlems-id',
+				clearPlayer: 'Rensa spelare',
+				clearAll: 'Rensa allt',
+				cleared: '{count} svar rensade',
+				badId: 'Ange ett id (ett tal)'
+			},
+			data: {
+				title: 'Data',
+				organizations: 'Klubbar och distrikt',
+				never: 'Ingen uppdatering registrerad än',
+				lastOk: 'Senast uppdaterad {date}',
+				lastFailed: 'Senaste uppdateringen misslyckades {date}: {error}'
+			},
+			theme: {
+				title: 'Sajtens tema',
+				intro:
+					'Utseendet för hela sajten, för alla besökare. Ljust eller mörkt väljer varje besökare själv.',
+				save: 'Spara',
+				saved: 'Sparat. Ladda om en sida för att se det.',
+				names: { mellow: 'Mellow (standard)', crisp: 'Crisp', soft: 'Soft', brutal: 'Brutal' }
 			}
 		},
 		notFound: {
@@ -2581,6 +2706,7 @@ const translations: Record<Language, Translations> = {
 				yes: 'Ja',
 				no: 'Nej',
 				clubNotFound: 'Klubben hittades inte',
+				dataUpdated: 'Klubbdata från Sveriges Schackförbund, uppdaterad {date}',
 				districtNotFound: 'Distriktet hittades inte',
 				loading: 'Laddar...',
 				ratingList: {

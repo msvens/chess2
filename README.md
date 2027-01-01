@@ -3,13 +3,14 @@
 Tournament portal for Swedish chess — tournament calendar, live and historical results, player
 ratings and Elo tooling. Live at [chess.msvens.com](https://chess.msvens.com).
 
-SvelteKit static SPA (Svelte 5 + Tailwind CSS 4 + TypeScript), reading the Svenska
+Client-rendered SvelteKit app on a Node server (Svelte 5 + Tailwind CSS 4 + TypeScript), reading the Svenska
 Schackförbundet API through [`@msvens/schack-se-sdk`](https://github.com/msvens/schack-se-sdk).
 
 ## Development
 
 ```bash
 pnpm install
+createdb chess && cp .env.example .env && pnpm db:migrate   # local Postgres, once
 pnpm data:clubs   # club and district data, needed before the first `pnpm dev`
 pnpm dev          # http://localhost:3001
 ```
@@ -19,9 +20,9 @@ The club and district data (`organizations-all.json`, `clubs-by-district.json`,
 without it. The geocode files beside it are tracked, since they are slow to rebuild. See
 [`scripts/README.md`](scripts/README.md).
 
-The dev server proxies `/api/chess/v1` to the SSF API — in production nginx does the same. The
-proxy is required: SSF rejects CORS preflights, and the SDK forces one on every request.
-Likewise `/api/sthlm/v1` goes to the Stockholms Schackförbund API
+The app's own server answers `/api/chess/v1`, a caching proxy in front of the SSF API, in dev and
+production alike. A proxy is required: SSF's CORS preflight grants no access, and the SDK forces one on
+every request. The dev server proxies `/api/sthlm/v1` to the Stockholms Schackförbund API
 (https://verktyg.stockholmsschack.se/api/v1, e.g. `standings/jgp`), which sends no CORS headers.
 
 FIDE data comes from [mfide](https://github.com/msvens/mfide), which needs an API key. Production
@@ -36,7 +37,7 @@ The SDK is pinned to a git tag in `package.json`. After bumping it, restart the 
 pnpm check              # svelte-check + lint + test + build — the gate before committing
 pnpm test               # Vitest (jsdom)
 pnpm test:integration   # live contract tests against the SSF API, not part of `pnpm test`
-pnpm build              # static output in build/
+pnpm build              # Node server in build/, run it with `pnpm start`
 ```
 
 `static/robots.txt` points search engines to `/sitemap.xml`, which the build generates

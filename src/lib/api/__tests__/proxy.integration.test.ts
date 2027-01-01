@@ -3,9 +3,10 @@
  * Tests OUR proxy — the one part of the request path this repo actually owns.
  *
  * The app only ever calls same-origin `/api/chess/v1/…` and `/api/fide/…`;
- * something has to map those onto the real hosts. In dev that is `server.proxy` in
- * vite.config.ts, in production the equivalent nginx `location` blocks. This suite
- * drives the dev half through a real dev server.
+ * something has to map those onto the real hosts. `/api/chess/v1` is the app's own
+ * caching route (src/routes/api/chess/v1), the same code in dev and production.
+ * `/api/fide` is `server.proxy` in vite.config.ts in dev and nginx in production.
+ * This suite drives them through a real dev server.
  *
  * Why it earns its keep: the rewrite is a one-line regex per prefix, it is invisible
  * to typechecking and unit tests, and getting it wrong fails in the least obvious
@@ -13,8 +14,8 @@
  * earlier version of the geocode scripts shipped exactly that class of bug (a path
  * updated in the comment but not the code), found only by running it.
  *
- * The assertions mirror the production nginx rules, so if the two implementations
- * ever drift, this is what says so.
+ * The FIDE assertions mirror the production nginx rules, so if the two
+ * implementations ever drift, this is what says so.
  *
  * Excluded from `pnpm test`; runs via `pnpm test:integration`.
  */
@@ -25,7 +26,7 @@ import { ssfUnreachable, fideUnreachable } from './helpers/liveProbe';
 const ssfDown = await ssfUnreachable();
 const fideDown = await fideUnreachable();
 
-describe.skipIf(ssfDown)('SSF proxy (/api/chess/v1 -> member.schack.se/public/api/v1)', () => {
+describe.skipIf(ssfDown)('SSF route (/api/chess/v1 -> member.schack.se/public/api/v1)', () => {
 	it('maps the prefix onto the upstream path', async () => {
 		const res = await fetch(`${DEV_ORIGIN}/api/chess/v1/organisation/districts`);
 		expect(res.status).toBe(200);
@@ -55,7 +56,25 @@ describe.skipIf(ssfDown)('SSF proxy (/api/chess/v1 -> member.schack.se/public/ap
 		expect(viaProxy.status).toBe(200);
 	});
 
-	it('surfaces an upstream 404 as a 404, not as the SPA fallback', async () => {
+	it('keeps the trailing slash of the one POST, which SSF needs', async () => {
+		const res = await fetch(`${DEV_ORIGIN}/api/chess/v1/player/list/`, {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify([{ id: 408550, date: '2026-01-01' }])
+		});
+		expect(res.status).toBe(200);
+		const players = await res.json();
+		expect(players[0].id).toBe(408550);
+	});
+
+	it('answers a repeat from the cache', async () => {
+		const path = `${DEV_ORIGIN}/api/chess/v1/tournament/tournament/id/5685`;
+		await fetch(path);
+		const res = await fetch(path);
+		expect(res.headers.get('x-cache')).toBe('HIT');
+	});
+
+	it('refuses an unknown endpoint with a 404, not the app', async () => {
 		const res = await fetch(`${DEV_ORIGIN}/api/chess/v1/definitely/not/a/real/endpoint`);
 		expect(res.status).toBe(404);
 	});
@@ -96,16 +115,9 @@ describe('app routes vs /api', () => {
 		expect(res.headers.get('content-type')).not.toContain('html');
 	});
 
-	// Deliberately asserting dev behaviour, which differs from production.
-	//
-	// In dev, SvelteKit routes for real and 404s a path with no matching route. In
-	// production there is no server: nginx does `try_files $uri $uri/ /index.html`,
-	// so ANY unmatched path serves the app and the client router resolves it. That
-	// prod-only fallback cannot be observed from here — it is verified against the
-	// built output behind nginx.
-	//
-	// Every page is ported now, so this uses a path that will never exist.
-	it('404s an unknown route in dev (prod serves the fallback instead)', async () => {
+	// A path with no matching route gets a real 404 (with the app shell, which
+	// renders the not-found page), in dev and from the production Node server alike.
+	it('404s an unknown route', async () => {
 		const res = await fetch(`${DEV_ORIGIN}/no-such-page`);
 		expect(res.status).toBe(404);
 	});

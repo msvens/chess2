@@ -7,9 +7,10 @@
 	 * Without props it is the generic "we couldn't find the page", linking home;
 	 * a page passes its own title and a nearer link ("back to the standings").
 	 *
-	 * It also tells search engines not to index the address. The site answers
-	 * every path with the app (a 200), so without this a missing player or a
-	 * mistyped URL would be indexed as a real page.
+	 * It also tells search engines not to index the address. A path that matches
+	 * no route gets a 404, but one that matches a route with an id that matches
+	 * nothing (a missing player, tournament or club) still gets the app with a
+	 * 200, so without this it would be indexed as a real page.
 	 */
 	import { Card, Link } from '@msvens/mellow-ui';
 	import { language } from '$lib/stores/language.svelte';

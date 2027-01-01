@@ -10,6 +10,7 @@
 	import { Notice, Select, Tabs, Toggle } from '@msvens/mellow-ui';
 	import SsfRankingPanel from '$lib/components/organizations/SsfRankingPanel.svelte';
 	import ClubMapView from '$lib/components/organizations/ClubMapView.svelte';
+	import DataUpdated from '$lib/components/organizations/DataUpdated.svelte';
 	import {
 		ORGANIZATIONS_TABS,
 		resolveInitialTab,
@@ -98,6 +99,7 @@
 			<div class="text-sm text-fg-muted">
 				{organizations.loading ? org.loading : `${clubs.length} ${org.clubs.activeClubs}`}
 			</div>
+			<DataUpdated />
 		</div>
 	{:else if activeTab === 'map'}
 		<ClubMapView {clubs} loading={organizations.loading} error={organizations.error} />
@@ -118,6 +120,7 @@
 					? org.loading
 					: `${organizations.districts.length} ${org.districts.title.toLowerCase()}`}
 			</div>
+			<DataUpdated />
 		</div>
 	{:else}
 		<SsfRankingPanel />
