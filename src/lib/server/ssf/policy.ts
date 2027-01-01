@@ -27,9 +27,16 @@ export const TTL = {
 	liveResults: 5_000,
 	/** Results count as settled (and get `finished`) only this long after the group's end date. */
 	settledAfter: 3 * DAY,
+	/**
+	 * A tournament that ended over `archivedAfter` ago, and its results: corrections that late are
+	 * rare, and the admin can clear it. In practice it stays until a restart or the byte cap drops it.
+	 */
+	archived: 30 * DAY,
+	archivedAfter: 30 * DAY,
 	/** Status could not be worked out. */
 	unknown: 5 * MINUTE,
-	playerPastMonth: 7 * DAY,
+	/** A past month's rating doesn't change. */
+	playerPastMonth: 30 * DAY,
 	playerCurrentMonth: 6 * HOUR,
 	ratingList: 6 * HOUR,
 	organisation: DAY,
@@ -123,13 +130,27 @@ export function statusTtl(status: Status): number {
  * group (its own, its tournament's); the latest counts, and none means live.
  */
 export function resultsTtl(ends: (string | undefined)[], now: Date): number {
+	const ago = endedAgo(ends, now);
+	if (ago === null || ago <= TTL.settledAfter) return TTL.liveResults;
+	return ago > TTL.archivedAfter ? TTL.archived : TTL.finished;
+}
+
+/** TTL for a tournament: by its status, and `archived` once it ended over `archivedAfter` ago. */
+export function tournamentTtl(status: Status, end: string | undefined, now: Date): number {
+	const ago = endedAgo([end], now);
+	if (status === 'finished' && ago !== null && ago > TTL.archivedAfter) return TTL.archived;
+	return statusTtl(status);
+}
+
+/** How long ago the latest of `ends` was over (ms), or null if none is a date. */
+function endedAgo(ends: (string | undefined)[], now: Date): number | null {
 	const times = ends
 		.filter((end): end is string => !!end)
-		.map((end) => Date.parse(end.slice(0, 10)));
-	const latest = Math.max(...times.filter((time) => !Number.isNaN(time)));
-	if (!Number.isFinite(latest)) return TTL.liveResults;
+		.map((end) => Date.parse(end.slice(0, 10)))
+		.filter((time) => !Number.isNaN(time));
+	if (times.length === 0) return null;
 	// The end date is a day: its results can still come in until that day is over.
-	return now.getTime() - (latest + DAY) > TTL.settledAfter ? TTL.finished : TTL.liveResults;
+	return now.getTime() - (Math.max(...times) + DAY);
 }
 
 /**

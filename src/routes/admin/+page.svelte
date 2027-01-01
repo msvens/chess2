@@ -63,6 +63,13 @@
 					errors: data.cache.upstreamErrorsLastHour
 				})}
 			</p>
+			<p class="text-sm text-fg-muted">
+				{fill(t.cache.queue, {
+					limit: data.cache.concurrency,
+					queued: data.cache.queuedLastHour,
+					wait: data.cache.longestWaitLastHour
+				})}
+			</p>
 
 			<div class="mt-4 flex flex-wrap items-end gap-3">
 				<form method="POST" action="?/clearTournament" use:enhance class="flex items-end gap-2">

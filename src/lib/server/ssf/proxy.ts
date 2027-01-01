@@ -8,10 +8,16 @@
  * - the last good answer when SSF fails (5xx, timeout, unreachable);
  * - `POST /player/list/` answered pair by pair, sharing entries with
  *   `/player/{id}/date/{date}`, so a batch only asks SSF for what nobody has asked yet.
+ *
+ * SSF is called with the global `fetch`: the SDK's batch, which answers the missing
+ * pairs, uses it and takes no other.
  */
 import {
+	PlayerService,
 	findTournamentGroup,
 	getTournamentStatus,
+	type BatchItemResult,
+	type PlayerInfoDto,
 	type TournamentDto
 } from '@msvens/schack-se-sdk';
 import { AnswerCache, type Entry } from './cache';
@@ -21,7 +27,7 @@ import {
 	playerTtl,
 	resultsTtl,
 	ruleFor,
-	statusTtl,
+	tournamentTtl,
 	type Rule
 } from './policy';
 
@@ -42,7 +48,6 @@ export interface PlayerPair {
 }
 
 export interface SsfProxyOptions {
-	fetch?: typeof fetch;
 	now?: () => number;
 	baseUrl?: string;
 	maxBytes?: number;
@@ -54,14 +59,11 @@ export interface SsfProxyOptions {
 
 /** Largest batch accepted, the SDK's own chunk size. */
 export const MAX_PAIRS = 1000;
-/** On a failed bulk call, retry in batches this size before falling back to one call per pair (as the SDK does). */
-const RETRY_PAIRS = 25;
 
 const JSON_TYPE = 'application/json';
 
 export function createSsfProxy(options: SsfProxyOptions = {}) {
 	const {
-		fetch: fetchFn = fetch,
 		now = Date.now,
 		baseUrl = SSF_BASE_URL,
 		maxBytes = 200 * 1024 * 1024,
@@ -71,11 +73,21 @@ export function createSsfProxy(options: SsfProxyOptions = {}) {
 	} = options;
 
 	const cache = new AnswerCache(maxBytes, now);
-	const limit = limiter(concurrency);
+	const players = new PlayerService(baseUrl, timeoutMs);
+	/** Calls that had to wait for a free slot: when, and for how long. */
+	let waits: { at: number; ms: number }[] = [];
+	const limit = limiter(concurrency, now, (ms) => waits.push({ at: now(), ms }));
 	const startedAt = now();
 	const counts = { hits: 0, misses: 0, stale: 0, upstreamCalls: 0 };
 	/** When each failed upstream call happened, for "errors in the last hour". */
 	let failures: number[] = [];
+
+	/** Count and log one finished upstream call. */
+	function record(what: string, status: number, startedAt: number) {
+		counts.upstreamCalls++;
+		if (failed(status)) failures.push(now());
+		log(`ssf ${what} ${status} ${now() - startedAt}ms`);
+	}
 
 	/** One upstream call, under the concurrency limit. Never throws: failures come back as status 0 (unreachable) or 504 (timeout). */
 	function upstream(path: string, body?: string) {
@@ -84,7 +96,7 @@ export function createSsfProxy(options: SsfProxyOptions = {}) {
 			const method = body === undefined ? 'GET' : 'POST';
 			let status = 0;
 			try {
-				const response = await fetchFn(`${baseUrl}${path}`, {
+				const response = await fetch(`${baseUrl}${path}`, {
 					method,
 					headers: {
 						Accept: JSON_TYPE,
@@ -103,9 +115,7 @@ export function createSsfProxy(options: SsfProxyOptions = {}) {
 				status = error instanceof DOMException && error.name === 'TimeoutError' ? 504 : 0;
 				return { status, contentType: JSON_TYPE, body: JSON.stringify({ message: String(error) }) };
 			} finally {
-				counts.upstreamCalls++;
-				if (failed(status)) failures.push(now());
-				log(`ssf ${method} ${path} ${status} ${now() - started}ms`);
+				record(`${method} ${path}`, status, started);
 			}
 		});
 	}
@@ -128,14 +138,18 @@ export function createSsfProxy(options: SsfProxyOptions = {}) {
 
 	async function loadGet(path: string, rule: Rule): Promise<Entry> {
 		const answer = await upstream(path);
+		return store(path, answer, await ttlFor(rule, answer));
+	}
+
+	/** Cache an upstream answer for `ttl`; a failure is answered with the last good copy, if any. */
+	function store(key: string, answer: Omit<Entry, 'expires' | 'staleUntil'>, ttl: number): Entry {
 		if (failed(answer.status)) {
-			const stale = cache.stale(path);
+			const stale = cache.stale(key);
 			if (stale) return stale;
 		}
-		const ttl = await ttlFor(rule, answer);
 		const at = now();
 		const entry: Entry = { ...answer, expires: at + ttl, staleUntil: at + ttl + TTL.staleOnError };
-		if (ttl > 0) cache.set(path, entry);
+		if (ttl > 0) cache.set(key, entry);
 		return entry;
 	}
 
@@ -150,7 +164,11 @@ export function createSsfProxy(options: SsfProxyOptions = {}) {
 			case 'tournament': {
 				const tournament = parse<TournamentDto>(answer.body);
 				return tournament
-					? statusTtl(getTournamentStatus(tournament, new Date(now())))
+					? tournamentTtl(
+							getTournamentStatus(tournament, new Date(now())),
+							tournament.end,
+							new Date(now())
+						)
 					: TTL.unknown;
 			}
 			case 'groupResults':
@@ -171,11 +189,11 @@ export function createSsfProxy(options: SsfProxyOptions = {}) {
 		const keys = pairs.map(playerKey);
 		// Pairs another request is already loading are waited for, not asked again.
 		const missing = [...new Set(keys)].filter((key) => !cache.fresh(key) && !cache.isLoading(key));
-		const fetched = missing.length > 0 ? fetchPlayers(missing) : Promise.resolve();
+		const fetched = missing.length > 0 ? fetchPlayers(missing) : Promise.resolve([]);
 		// Every missing key is registered as one in-flight load, so a concurrent
 		// batch (or single GET) for the same player waits for this one.
 		const loads = new Map(
-			missing.map((key) => [key, cache.load(key, () => fetched.then(() => settled(key)))])
+			missing.map((key, i) => [key, cache.load(key, () => fetched.then((entries) => entries[i]))])
 		);
 		const entries = await Promise.all(
 			keys.map((key) => cache.fresh(key) ?? loads.get(key) ?? cachedGet(key, playerRule(key)))
@@ -194,43 +212,37 @@ export function createSsfProxy(options: SsfProxyOptions = {}) {
 		return counted({ status: 200, contentType: JSON_TYPE, body, cache: cacheState });
 	}
 
-	/** Bulk-fetch `keys`, storing each answered pair; a failed batch is retried smaller. Pairs left unanswered are fetched one by one by `settled`. */
-	async function fetchPlayers(keys: string[]): Promise<void> {
-		if (await postPlayers(keys)) return;
-		if (keys.length <= RETRY_PAIRS) return;
-		for (let start = 0; start < keys.length; start += RETRY_PAIRS) {
-			await postPlayers(keys.slice(start, start + RETRY_PAIRS));
-		}
-	}
-
-	/** One bulk call. Returns false when SSF's answer can't be matched to the request. */
-	async function postPlayers(keys: string[]): Promise<boolean> {
+	/**
+	 * Fetch the pairs `keys` stands for with the SDK's `getPlayerInfoBatch` and cache each
+	 * answer; one entry per key, in order. The whole batch takes one slot of the limit:
+	 * normally a single POST. Only if SSF's answer stops lining up with the request does the
+	 * SDK fall back to smaller POSTs and then per-pair GETs; `concurrency: 1` keeps that to
+	 * at most a few requests at a time.
+	 */
+	async function fetchPlayers(keys: string[]): Promise<Entry[]> {
 		const pairs = keys.map(pairOf);
-		const answer = await upstream(PLAYER_LIST_PATH, JSON.stringify(pairs));
-		const players = answer.status === 200 ? parse<({ id?: number } | null)[]>(answer.body) : null;
-		const aligned =
-			Array.isArray(players) &&
-			players.length === pairs.length &&
-			players.every((player, i) => player === null || player.id === pairs[i].id);
-		if (!aligned) return false;
-		const at = now();
-		players.forEach((player, i) => {
-			const ttl = player === null ? TTL.notFound : playerTtl(pairs[i].date, new Date(at));
-			cache.set(keys[i], {
-				status: player === null ? 404 : 200,
-				contentType: JSON_TYPE,
-				body: player === null ? '' : JSON.stringify(player),
-				expires: at + ttl,
-				staleUntil: at + ttl + TTL.staleOnError
-			});
+		const results = await limit(async () => {
+			const startedAt = now();
+			const results = await players.getPlayerInfoBatch(pairs, { timeoutMs, concurrency: 1 });
+			const failure = results.find((result) => failed(batchStatus(result)));
+			record(
+				`POST ${PLAYER_LIST_PATH} (${pairs.length} pairs)`,
+				failure ? batchStatus(failure) : 200,
+				startedAt
+			);
+			return results;
 		});
-		return true;
-	}
-
-	/** After the bulk calls: the pair's entry, or one call for just that pair. */
-	function settled(key: string): Promise<Entry> {
-		const entry = cache.fresh(key);
-		return entry ? Promise.resolve(entry) : loadGet(key, playerRule(key));
+		return results.map((result, i) => {
+			const status = batchStatus(result);
+			const found = status === 200;
+			const ttl = found
+				? playerTtl(pairs[i].date, new Date(now()))
+				: status === 404
+					? TTL.notFound
+					: 0;
+			const body = found ? JSON.stringify(result.data) : JSON.stringify({ message: result.error });
+			return store(keys[i], { status, contentType: JSON_TYPE, body }, ttl);
+		});
 	}
 
 	/** A GET request: `path` as the SDK sent it, `search` with its leading `?` (or empty). */
@@ -251,10 +263,15 @@ export function createSsfProxy(options: SsfProxyOptions = {}) {
 	function stats() {
 		const hourAgo = now() - 60 * 60_000;
 		failures = failures.filter((at) => at > hourAgo);
+		waits = waits.filter((wait) => wait.at > hourAgo);
 		return {
 			...cache.stats(),
 			...counts,
 			upstreamErrorsLastHour: failures.length,
+			concurrency,
+			/** If these grow, `concurrency` is too low for the traffic. */
+			queuedLastHour: waits.length,
+			longestWaitLastHour: Math.max(0, ...waits.map((wait) => wait.ms)),
 			since: startedAt
 		};
 	}
@@ -320,6 +337,18 @@ function failed(status: number): boolean {
 	return status === 0 || status >= 500;
 }
 
+/**
+ * A batch result as the status its pair's own GET would have had: found 200, missing
+ * 404 (the SDK reports SSF's `null` as 204), a timeout 504 as for a single call.
+ */
+function batchStatus(result: BatchItemResult<PlayerInfoDto>): number {
+	if (result.data) return 200;
+	if (result.error === null) return 404;
+	if (result.status === 408) return 504;
+	// An error must never look like an answer; the SDK reports none this way, but say so if it did.
+	return result.status >= 200 && result.status < 300 ? 502 : result.status;
+}
+
 function playerKey(pair: PlayerPair): string {
 	return `/player/${pair.id}/date/${pair.date}`;
 }
@@ -349,15 +378,18 @@ function parse<T>(body: string): T | null {
 	}
 }
 
-/** Run at most `max` tasks at once; the rest wait in order. */
-function limiter(max: number) {
+/** Run at most `max` tasks at once; the rest wait in order, and `onWaited` hears how long each waited. */
+function limiter(max: number, now: () => number, onWaited: (ms: number) => void) {
 	let active = 0;
 	const waiting: (() => void)[] = [];
 	return async <T>(task: () => Promise<T>): Promise<T> => {
 		// A finishing task hands its slot straight to the next waiter (`active`
 		// unchanged), so a newcomer can't slip in between and exceed `max`.
-		if (active >= max) await new Promise<void>((resolve) => waiting.push(resolve));
-		else active++;
+		if (active >= max) {
+			const queuedAt = now();
+			await new Promise<void>((resolve) => waiting.push(resolve));
+			onWaited(now() - queuedAt);
+		} else active++;
 		try {
 			return await task();
 		} finally {

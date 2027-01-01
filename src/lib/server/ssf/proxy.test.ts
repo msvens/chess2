@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { TTL } from './policy';
 import { createSsfProxy, parsePlayerPairs } from './proxy';
 
@@ -34,11 +34,16 @@ function fakeSsf(routes: Record<string, Route>) {
 	return { fetchFn, calls, maxActive: () => maxActive };
 }
 
+afterEach(() => {
+	vi.unstubAllGlobals();
+});
+
+/** The proxy, calling the fake SSF through the global `fetch` (as the SDK's batch does). */
 function setup(routes: Record<string, Route>, concurrency = 8) {
 	const ssf = fakeSsf(routes);
+	vi.stubGlobal('fetch', ssf.fetchFn);
 	const clock = { now: NOW };
 	const proxy = createSsfProxy({
-		fetch: ssf.fetchFn,
 		now: () => clock.now,
 		baseUrl: BASE,
 		concurrency,
@@ -199,9 +204,48 @@ describe('createSsfProxy playerList', () => {
 		expect(ssf.calls).toHaveLength(2);
 	});
 
-	it('falls back to one call per pair when the bulk answer does not line up', async () => {
+	it('does not fan out into one call per pair when the bulk call fails', async () => {
 		const { proxy, ssf } = setup({
 			'/player/list/': () => ({ status: 500 }),
+			'/player/1/date/2026-12-01': () => ({ status: 200, body: player(1) }),
+			'/player/2/date/2026-12-01': () => ({ status: 200, body: player(2) })
+		});
+
+		const answer = await proxy.playerList([
+			{ id: 1, date: '2026-12-01' },
+			{ id: 2, date: '2026-12-01' }
+		]);
+
+		expect(answer.status).toBe(502);
+		expect(ssf.calls).toEqual(['POST /player/list/']);
+	});
+
+	it('answers from the last good copies when the bulk call fails', async () => {
+		let up = true;
+		const { proxy, clock } = setup({
+			'/player/list/': (init) => {
+				if (!up) return { status: 503 };
+				const pairs = JSON.parse(String(init?.body)) as { id: number }[];
+				return { status: 200, body: pairs.map((p) => player(p.id)) };
+			}
+		});
+		const pairs = [
+			{ id: 1, date: '2026-12-01' },
+			{ id: 2, date: '2026-12-01' }
+		];
+		await proxy.playerList(pairs);
+		up = false;
+		clock.now += TTL.playerCurrentMonth + 1;
+
+		const answer = await proxy.playerList(pairs);
+
+		expect(answer.status).toBe(200);
+		expect(JSON.parse(answer.body)).toEqual([player(1), player(2)]);
+	});
+
+	it('still answers correctly when the bulk answer does not line up', async () => {
+		const { proxy, ssf } = setup({
+			'/player/list/': () => ({ status: 200, body: [player(2), player(1)] }),
 			'/player/1/date/2026-12-01': () => ({ status: 200, body: player(1) }),
 			'/player/2/date/2026-12-01': () => ({ status: 404 })
 		});
@@ -217,6 +261,31 @@ describe('createSsfProxy playerList', () => {
 			'GET /player/1/date/2026-12-01',
 			'GET /player/2/date/2026-12-01'
 		]);
+	});
+
+	it('lets a whole batch take a single slot of the limit', async () => {
+		const { proxy, ssf } = setup(
+			{
+				'/player/list/': async (init) => {
+					await new Promise((resolve) => setTimeout(resolve, 5));
+					const pairs = JSON.parse(String(init?.body)) as { id: number }[];
+					return { status: 200, body: pairs.map((p) => player(p.id)) };
+				}
+			},
+			1
+		);
+
+		await Promise.all(
+			[1, 3, 5].map((id) =>
+				proxy.playerList([
+					{ id, date: '2026-12-01' },
+					{ id: id + 1, date: '2026-12-01' }
+				])
+			)
+		);
+
+		expect(ssf.calls).toHaveLength(3);
+		expect(ssf.maxActive()).toBe(1);
 	});
 
 	it('shares in-flight pairs between concurrent batches', async () => {
@@ -336,5 +405,28 @@ describe('createSsfProxy admin actions', () => {
 		});
 		clock.now += 61 * 60_000;
 		expect(proxy.stats().upstreamErrorsLastHour).toBe(0);
+	});
+
+	it('counts the calls that waited for a free slot, and the longest wait', async () => {
+		const routes: Record<string, Route> = {};
+		const { proxy, clock } = setup(routes, 1);
+		for (const id of [1, 2, 3]) {
+			routes[`/player/${id}/date/2026-12-01`] = async () => {
+				await new Promise((resolve) => setTimeout(resolve, 1));
+				clock.now += 100; // each call takes 100 ms
+				return { status: 200, body: { id } };
+			};
+		}
+
+		await Promise.all([1, 2, 3].map((id) => proxy.get(`/player/${id}/date/2026-12-01`)));
+
+		// The second waited for the first (100 ms), the third for both (200 ms).
+		expect(proxy.stats()).toMatchObject({
+			concurrency: 1,
+			queuedLastHour: 2,
+			longestWaitLastHour: 200
+		});
+		clock.now += 61 * 60_000;
+		expect(proxy.stats()).toMatchObject({ queuedLastHour: 0, longestWaitLastHour: 0 });
 	});
 });

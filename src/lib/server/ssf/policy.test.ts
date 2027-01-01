@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import { TTL, playerTtl, resultsTtl, ruleFor, statusTtl } from './policy';
+import { TTL, playerTtl, resultsTtl, ruleFor, statusTtl, tournamentTtl } from './policy';
 
 describe('ruleFor', () => {
 	it('accepts every GET endpoint the SDK emits', () => {
@@ -86,6 +86,12 @@ describe('resultsTtl', () => {
 		expect(resultsTtl(['2026-12-10', '2027-01-12'], now)).toBe(TTL.liveResults);
 	});
 
+	it('keeps the results of a group that ended over 30 days ago for 30 days', () => {
+		expect(resultsTtl(['2026-12-12'], now)).toBe(TTL.finished); // over 29½ days ago, not yet
+		expect(resultsTtl(['2026-12-10'], now)).toBe(TTL.archived); // over 30½ days ago
+		expect(resultsTtl(['2025-11-15'], now)).toBe(TTL.archived);
+	});
+
 	it('treats a group with no usable end date as live', () => {
 		expect(resultsTtl([], now)).toBe(TTL.liveResults);
 		expect(resultsTtl([undefined, 'not a date'], now)).toBe(TTL.liveResults);
@@ -100,5 +106,20 @@ describe('playerTtl', () => {
 		expect(playerTtl('2025-12-31', now)).toBe(TTL.playerPastMonth);
 		expect(playerTtl('2026-12-01', now)).toBe(TTL.playerCurrentMonth);
 		expect(playerTtl('2027-01-01', now)).toBe(TTL.playerCurrentMonth);
+	});
+});
+
+describe('tournamentTtl', () => {
+	const now = new Date('2027-01-10T12:00:00');
+
+	it('keeps a tournament that ended over 30 days ago for 30 days, a recent one 6 h', () => {
+		expect(TTL.archived).toBe(30 * 24 * 60 * 60_000);
+		expect(tournamentTtl('finished', '2025-11-15', now)).toBe(TTL.archived);
+		expect(tournamentTtl('finished', '2026-12-28', now)).toBe(TTL.finished);
+		expect(tournamentTtl('finished', undefined, now)).toBe(TTL.finished);
+	});
+
+	it('goes by the status for anything not finished, whatever its end date says', () => {
+		expect(tournamentTtl('ongoing', '2025-11-15', now)).toBe(TTL.ongoingTournament);
 	});
 });

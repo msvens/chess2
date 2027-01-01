@@ -214,6 +214,8 @@ export interface Translations {
 			summary: string;
 			/** `{hits}`, `{misses}`, `{stale}`, `{calls}`, `{errors}` */
 			traffic: string;
+			/** `{limit}`, `{queued}`, `{wait}` (ms) */
+			queue: string;
 			tournamentId: string;
 			clearTournament: string;
 			playerId: string;
@@ -1177,6 +1179,8 @@ const translations: Record<Language, Translations> = {
 				summary: '{entries} answers, {size}, since {since}',
 				traffic:
 					'{hits} hits, {misses} misses, {stale} stale · {calls} calls to SSF, {errors} failed in the last hour',
+				queue:
+					'At most {limit} calls to SSF at a time · {queued} waited for a free slot in the last hour, the longest {wait} ms',
 				tournamentId: 'Tournament id',
 				clearTournament: 'Clear tournament',
 				playerId: 'Member id',
@@ -2082,6 +2086,8 @@ const translations: Record<Language, Translations> = {
 				summary: '{entries} svar, {size}, sedan {since}',
 				traffic:
 					'{hits} träffar, {misses} missar, {stale} gamla · {calls} anrop till SSF, {errors} misslyckade senaste timmen',
+				queue:
+					'Högst {limit} anrop till SSF åt gången · {queued} väntade på en ledig plats senaste timmen, längst {wait} ms',
 				tournamentId: 'Turnerings-id',
 				clearTournament: 'Rensa turnering',
 				playerId: 'Medlems-id',
