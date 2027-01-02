@@ -12,26 +12,27 @@
  * instantiating it. The route calls `load()` when the id changes.
  */
 import { getContext, setContext } from 'svelte';
+import { ResultsService, formatPlayerName, type GameDto, type PlayerInfoDto } from '$lib/api';
 import {
-	ResultsService,
-	formatPlayerName,
-	type GameDto,
-	type PlayerInfoDto,
-	type TournamentDto
-} from '$lib/api';
-import {
-	buildParticipations,
 	opponentIds,
-	playedGroupIds,
 	playerMapFor,
-	tournamentMapFor,
-	upcomingGroupIds
+	type GroupSummary,
+	type PlayerTournaments,
+	type TournamentParticipation
 } from '$lib/player/participations';
-import type { TournamentParticipation } from '$lib/player/participations';
 import { playerCache } from './playerCache.svelte';
-import { tournamentCache } from './tournamentCache.svelte';
 
 export type { TournamentParticipation };
+
+/** The server's answer, or null when it had none (the history then shows as failed). */
+async function fetchTournaments(memberId: number): Promise<PlayerTournaments | null> {
+	try {
+		const response = await fetch(`/api/v1/players/${memberId}/tournaments`);
+		return response.ok ? ((await response.json()) as PlayerTournaments) : null;
+	} catch {
+		return null;
+	}
+}
 
 /** Shared so a profile with no id does not allocate a map per read. */
 const EMPTY_PLAYERS = new Map<number, PlayerInfoDto>();
@@ -53,11 +54,13 @@ export class PlayerProfileState {
 	 */
 	gamesFailed = $state(false);
 
-	/** Groups entered but not yet played; they carry no games to derive from. */
-	upcomingGroupIds = $state<number[]>([]);
+	/** The history rows, built on the server from the player's games and entries. */
+	tournaments = $state<TournamentParticipation[]>([]);
+	/** What the games need to know about each group, in place of its tournament. */
+	groups = $state<Record<number, GroupSummary>>({});
 	tournamentsLoading = $state(true);
-	/** Tournaments fetched so far for the history, and how many it needs. */
-	tournamentsProgress = $state({ done: 0, total: 0 });
+	/** The history endpoint gave no answer; like `gamesFailed`, a flag for the history's error line. */
+	tournamentsFailed = $state(false);
 
 	/** The opponent whose head-to-head tab is open, if any. */
 	selectedOpponentId = $state<number | null>(null);
@@ -73,39 +76,15 @@ export class PlayerProfileState {
 
 	// --- Derived ---
 
-	#participations = $derived.by(() =>
-		this.memberId === null
-			? []
-			: buildParticipations(this.games, this.upcomingGroupIds, this.memberId, (groupId) =>
-					tournamentCache.get(groupId)
-				)
-	);
-
-	get tournaments(): TournamentParticipation[] {
-		return this.#participations;
-	}
-
 	get individualTournaments(): TournamentParticipation[] {
-		return this.#participations.filter((row) => !row.isTeam);
+		return this.tournaments.filter((row) => !row.isTeam);
 	}
 
 	get teamTournaments(): TournamentParticipation[] {
-		return this.#participations.filter((row) => row.isTeam);
+		return this.tournaments.filter((row) => row.isTeam);
 	}
 
-	/**
-	 * The tournaments behind this player's games, as the SDK's helpers want them.
-	 * Reactive, because `tournamentCache.get` is.
-	 */
-	#tournamentMap = $derived.by(() =>
-		tournamentMapFor(this.games, this.upcomingGroupIds, (groupId) => tournamentCache.get(groupId))
-	);
-
-	get tournamentMap(): Map<number, TournamentDto> {
-		return this.#tournamentMap;
-	}
-
-	/** The players named by these games, for the same reason as `tournamentMap`. */
+	/** The players named by these games, as the SDK's display helper wants them. Reactive, because `playerCache.get` is. */
 	#playerMap = $derived.by(() =>
 		this.memberId === null
 			? EMPTY_PLAYERS
@@ -141,10 +120,11 @@ export class PlayerProfileState {
 	}
 
 	/**
-	 * The player, then their games, then the metadata those games point at.
+	 * The player, then their games and tournament history side by side, then the opponents.
 	 *
 	 * Staged so the header can render before the 230-game payload arrives — a busy
-	 * player's games run to 80 KB, because the endpoint ships full PGN.
+	 * player's games run to 80 KB, because the endpoint ships full PGN. The history
+	 * comes from chess2's own endpoint, which looks every group up on the server.
 	 */
 	async load(memberId: number): Promise<void> {
 		const mine = ++this.#token;
@@ -153,8 +133,8 @@ export class PlayerProfileState {
 		this.invalidId = !Number.isFinite(memberId);
 		this.player = null;
 		this.games = [];
-		this.upcomingGroupIds = [];
-		this.tournamentsProgress = { done: 0, total: 0 };
+		this.tournaments = [];
+		this.groups = {};
 		this.selectedOpponentId = null;
 		this.selectedOpponentName = null;
 
@@ -173,16 +153,15 @@ export class PlayerProfileState {
 		this.gamesLoading = true;
 		this.tournamentsLoading = true;
 		this.gamesFailed = false;
+		this.tournamentsFailed = false;
 
 		await playerCache.fetchByDate(memberId, Date.now());
 		if (mine !== this.#token) return;
 		this.player = playerCache.get(memberId) ?? null;
 		this.playerLoading = false;
 
-		const [games, entries] = await Promise.all([
-			this.#results.getMemberGames(memberId),
-			this.#results.getMemberTournamentResults(memberId)
-		]);
+		const history = fetchTournaments(memberId);
+		const games = await this.#results.getMemberGames(memberId);
 		if (mine !== this.#token) return;
 
 		// Soft-fail: schack.se can NPE aggregating team results. The tabs that need
@@ -194,14 +173,11 @@ export class PlayerProfileState {
 		}
 		this.gamesLoading = false;
 
-		const played = playedGroupIds(this.games);
-		this.upcomingGroupIds =
-			entries.status === 200 && entries.data ? upcomingGroupIds(entries.data, played) : [];
-
-		await tournamentCache.fetchMany([...played, ...this.upcomingGroupIds], (done, total) => {
-			if (mine === this.#token) this.tournamentsProgress = { done, total };
-		});
+		const tournaments = await history;
 		if (mine !== this.#token) return;
+		this.tournamentsFailed = tournaments === null;
+		this.tournaments = tournaments?.participations ?? [];
+		this.groups = tournaments?.groups ?? {};
 		this.tournamentsLoading = false;
 
 		// Opponent names last: nothing above waits on them, and there can be well

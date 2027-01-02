@@ -1,8 +1,8 @@
-import { render, screen, within } from '@testing-library/svelte';
+import { cleanup, render, screen, within } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { GameDto, PlayerInfoDto, TournamentDto } from '$lib/api';
 import { PLAYER_PROFILE_KEY, PlayerProfileState } from '$lib/stores/playerProfile.svelte';
-import { tournamentCache } from '$lib/stores/tournamentCache.svelte';
+import { groupSummaries } from '$lib/player/participations';
 import { playerCache } from '$lib/stores/playerCache.svelte';
 import HeadToHeadTab from './HeadToHeadTab.svelte';
 import { batchOver } from '../../../test-utils/batch';
@@ -74,7 +74,9 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-	tournamentCache._reset();
+	// Unmount first: a mounted tab refetches its ratings when the cache empties, and that
+	// late answer (under this test's mocks) would land in the next test's cache.
+	cleanup();
 	playerCache._reset();
 });
 
@@ -95,8 +97,10 @@ function withRatings() {
 }
 
 function setup(games: GameDto[], prepare: (state: PlayerProfileState) => void = () => {}) {
-	tournamentCache.add(10, tournament(10, 'Rilton Cup', RANKING.standard));
-	tournamentCache.add(20, tournament(20, 'Blixt-KM', RANKING.blitz, '2025-02-03'));
+	const tournaments: Record<number, TournamentDto> = {
+		10: tournament(10, 'Rilton Cup', RANKING.standard),
+		20: tournament(20, 'Blixt-KM', RANKING.blitz, '2025-02-03')
+	};
 
 	const state = new PlayerProfileState();
 	state.memberId = ME;
@@ -105,6 +109,8 @@ function setup(games: GameDto[], prepare: (state: PlayerProfileState) => void = 
 	state.tournamentsLoading = false;
 	state.games = games;
 	prepare(state);
+	// What the server sends for these groups, built by its own function.
+	state.groups = groupSummaries(state.games, [], (groupId) => tournaments[groupId]);
 
 	render(HeadToHeadTab, {
 		props: { opponentId: RIVAL },

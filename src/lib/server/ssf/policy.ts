@@ -8,6 +8,12 @@
  * Paths are matched exactly as sent — never normalise a trailing slash. SSF's GET
  * endpoints 404 with one and its one POST (`/player/list/`) 404s without.
  */
+import {
+	getTournamentStatus,
+	type TournamentClassDto,
+	type TournamentClassGroupDto,
+	type TournamentDto
+} from '@msvens/schack-se-sdk';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -151,6 +157,31 @@ function endedAgo(ends: (string | undefined)[], now: Date): number | null {
 	if (times.length === 0) return null;
 	// The end date is a day: its results can still come in until that day is over.
 	return now.getTime() - (Math.max(...times) + DAY);
+}
+
+/** Every group in a tournament, subclasses included. */
+export function groupsOf(tournament: TournamentDto): TournamentClassGroupDto[] {
+	const walk = (classes: TournamentClassDto[] | null | undefined): TournamentClassGroupDto[] =>
+		(classes ?? []).flatMap((c) => [...(c.groups ?? []), ...walk(c.subClasses)]);
+	return walk(tournament.rootClasses);
+}
+
+export function groupIdsOf(tournament: TournamentDto): number[] {
+	return groupsOf(tournament).map((group) => group.id);
+}
+
+/**
+ * Whether a tournament may go into the Postgres archive (`archive.ts`), where it stays until the
+ * admin clears it, restarts included. Stricter than `tournamentTtl`, because a mistake here outlives
+ * a restart: every group must already have been finished `archivedAfter` ago, as the SDK judges a
+ * group (its own dates first, an end typed before its start repaired from the round dates). A
+ * tournament's own dates alone miss a group played long after them.
+ */
+export function isArchivable(tournament: TournamentDto, now: Date): boolean {
+	const then = new Date(now.getTime() - TTL.archivedAfter);
+	const groups = groupsOf(tournament);
+	if (groups.length === 0) return getTournamentStatus(tournament, then) === 'finished';
+	return groups.every((group) => getTournamentStatus({ tournament, group }, then) === 'finished');
 }
 
 /**

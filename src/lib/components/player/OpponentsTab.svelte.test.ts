@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { GameDto, PlayerInfoDto, TournamentDto } from '$lib/api';
 import { PLAYER_PROFILE_KEY, PlayerProfileState } from '$lib/stores/playerProfile.svelte';
-import { tournamentCache } from '$lib/stores/tournamentCache.svelte';
+import { groupSummaries } from '$lib/player/participations';
 import { playerCache } from '$lib/stores/playerCache.svelte';
 import OpponentsTab from './OpponentsTab.svelte';
 
@@ -43,7 +43,6 @@ const game = (id: number, groupId: number, opponentId = 600, result = 1): GameDt
 	({ id, groupiD: groupId, whiteId: ME, blackId: opponentId, result }) as GameDto;
 
 afterEach(() => {
-	tournamentCache._reset();
 	playerCache._reset();
 });
 
@@ -61,9 +60,13 @@ function setup(prepare: (state: PlayerProfileState) => void = () => {}) {
 
 /** A standard group and a blitz group, one game each. */
 function twoGroups(state: PlayerProfileState) {
-	tournamentCache.add(10, tournament(10, 'Rilton Cup', RANKING.standard));
-	tournamentCache.add(20, tournament(20, 'Blixt-KM', RANKING.blitz));
+	const tournaments: Record<number, TournamentDto> = {
+		10: tournament(10, 'Rilton Cup', RANKING.standard),
+		20: tournament(20, 'Blixt-KM', RANKING.blitz)
+	};
 	state.games = [game(1, 10), game(2, 20)];
+	// What the server sends for these groups, built by its own function.
+	state.groups = groupSummaries(state.games, [], (groupId) => tournaments[groupId]);
 }
 
 describe('the states with nothing to show', () => {

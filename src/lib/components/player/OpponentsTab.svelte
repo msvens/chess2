@@ -4,10 +4,10 @@
 	 * Everyone a player has faced: their record by colour, and every game.
 	 * Ports `components/player/OpponentsTab.tsx`.
 	 *
-	 * All the arithmetic is the SDK's — `filterGamesByTimeControl`,
-	 * `calculateStatsByColor`, `gamesToDisplayFormat`. What is left here is the
-	 * filter, the counts beside each option, and knowing when opponent names have
-	 * arrived.
+	 * All the arithmetic is the SDK's — `calculateStatsByColor`, `gamesToDisplayFormat`,
+	 * and the time control of each group, which the server asks `filterGamesByTimeControl`
+	 * for (`gamesByTimeControl` reads its answer). What is left here is the filter, the
+	 * counts beside each option, and knowing when opponent names have arrived.
 	 *
 	 * The React version's six memos exist to re-read a `useRef` cache through a
 	 * deliberately unstable context object. None of that survives: `playerCache`
@@ -18,10 +18,11 @@
 	import OpponentPieCharts from './OpponentPieCharts/OpponentPieCharts.svelte';
 	import {
 		calculateStatsByColor,
-		filterGamesByTimeControl,
 		gamesToDisplayFormat,
-		type ColorStats
+		type ColorStats,
+		type TournamentDto
 	} from '$lib/api';
+	import { gamesByTimeControl, withTournaments } from '$lib/player/participations';
 	import { getPlayerProfileState } from '$lib/stores/playerProfile.svelte';
 	import { language } from '$lib/stores/language.svelte';
 	import { getTranslation } from '$lib/translations';
@@ -35,15 +36,17 @@
 
 	let counts = $derived({
 		all: profile.games.length,
-		standard: filterGamesByTimeControl(profile.games, profile.tournamentMap, 'standard').length,
-		rapid: filterGamesByTimeControl(profile.games, profile.tournamentMap, 'rapid').length,
-		blitz: filterGamesByTimeControl(profile.games, profile.tournamentMap, 'blitz').length,
-		unrated: filterGamesByTimeControl(profile.games, profile.tournamentMap, 'unrated').length
+		standard: gamesByTimeControl(profile.games, profile.groups, 'standard').length,
+		rapid: gamesByTimeControl(profile.games, profile.groups, 'rapid').length,
+		blitz: gamesByTimeControl(profile.games, profile.groups, 'blitz').length,
+		unrated: gamesByTimeControl(profile.games, profile.groups, 'unrated').length
 	});
 
-	let filtered = $derived(filterGamesByTimeControl(profile.games, profile.tournamentMap, selected));
+	let filtered = $derived(gamesByTimeControl(profile.games, profile.groups, selected));
 
 	const NO_STATS: ColorStats = { wins: 0, draws: 0, losses: 0 };
+	/** The browser has summaries, not tournaments: `withTournaments` fills the names in. */
+	const NO_TOURNAMENTS = new Map<number, TournamentDto>();
 
 	/** Recomputed per filter — the charts follow the time control, as they did. */
 	let stats = $derived(
@@ -62,15 +65,18 @@
 	let displayGames = $derived(
 		profile.memberId === null
 			? []
-			: gamesToDisplayFormat(
-					filtered,
-					profile.memberId,
-					profile.playerMap,
-					profile.tournamentMap,
-					profile.currentPlayerName,
-					profile.opponentsLoading(filtered),
-					ot.table.retrieving,
-					ot.table.unknown
+			: withTournaments(
+					gamesToDisplayFormat(
+						filtered,
+						profile.memberId,
+						profile.playerMap,
+						NO_TOURNAMENTS,
+						profile.currentPlayerName,
+						profile.opponentsLoading(filtered),
+						ot.table.retrieving,
+						ot.table.unknown
+					),
+					profile.groups
 				)
 	);
 </script>

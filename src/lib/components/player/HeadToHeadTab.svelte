@@ -18,7 +18,8 @@
 		formatRatingWithType,
 		gamesToDisplayFormat,
 		getPlayerRatingStrict,
-		type GameDisplay
+		type GameDisplay,
+		type TournamentDto
 	} from '$lib/api';
 	import {
 		eloChanges,
@@ -29,6 +30,7 @@
 		ratingRequests,
 		summarise
 	} from '$lib/player/headToHead';
+	import { withTournaments } from '$lib/player/participations';
 	import { formatApiDay } from '$lib/dateFormat';
 	import { localeOf } from '$lib/i18n';
 	import {
@@ -38,7 +40,6 @@
 	} from '$lib/results/tournamentElo';
 	import { getPlayerProfileState } from '$lib/stores/playerProfile.svelte';
 	import { playerCache } from '$lib/stores/playerCache.svelte';
-	import { tournamentCache } from '$lib/stores/tournamentCache.svelte';
 	import { language } from '$lib/stores/language.svelte';
 	import { getTranslation } from '$lib/translations';
 
@@ -58,14 +59,19 @@
 
 	let memberId = $derived(profile.memberId);
 
+	/** The browser has summaries, not tournaments: `withTournaments` fills the names in. */
+	const NO_TOURNAMENTS = new Map<number, TournamentDto>();
+
 	let games = $derived(
 		memberId === null ? [] : headToHeadGames(profile.games, memberId, opponentId)
 	);
 
-	let meta = $derived(groupMetaFor(games, (groupId) => tournamentCache.get(groupId)));
+	const groupOf = (groupId: number) => profile.groups[groupId];
+
+	let meta = $derived(groupMetaFor(games, groupOf));
 
 	/** The date shown under each tournament, and what the rows are sorted by. */
-	let starts = $derived(groupStarts(games, (groupId) => tournamentCache.get(groupId)));
+	let starts = $derived(groupStarts(games, groupOf));
 
 	/**
 	 * Both players' ratings as they stood at each event.
@@ -109,15 +115,18 @@
 		memberId === null
 			? []
 			: newestFirst(
-					gamesToDisplayFormat(
-						games,
-						memberId,
-						profile.playerMap,
-						profile.tournamentMap,
-						profile.currentPlayerName,
-						profile.opponentsLoading(games),
-						ot.table.retrieving,
-						ot.table.unknown
+					withTournaments(
+						gamesToDisplayFormat(
+							games,
+							memberId,
+							profile.playerMap,
+							NO_TOURNAMENTS,
+							profile.currentPlayerName,
+							profile.opponentsLoading(games),
+							ot.table.retrieving,
+							ot.table.unknown
+						),
+						profile.groups
 					),
 					starts
 				)

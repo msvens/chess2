@@ -24,6 +24,8 @@ import { AnswerCache, type Entry } from './cache';
 import {
 	PLAYER_LIST_PATH,
 	TTL,
+	groupIdsOf,
+	isArchivable,
 	playerTtl,
 	resultsTtl,
 	ruleFor,
@@ -33,7 +35,16 @@ import {
 
 export const SSF_BASE_URL = 'https://member.schack.se/public/api/v1';
 
-export type CacheState = 'HIT' | 'MISS' | 'STALE';
+/** ARCHIVE: a tournament from the Postgres archive, not the memory cache and not SSF. */
+export type CacheState = 'HIT' | 'MISS' | 'STALE' | 'ARCHIVE';
+
+/** Where tournaments that are safely over are kept across restarts (`archive.ts`). */
+export interface TournamentArchive {
+	/** The stored answer for a tournament or group lookup path, or null. */
+	find(path: string): Promise<string | null>;
+	keep(tournament: TournamentDto): Promise<void>;
+	forget(tournamentId: number): Promise<void>;
+}
 
 export interface ProxyAnswer {
 	status: number;
@@ -55,6 +66,8 @@ export interface SsfProxyOptions {
 	timeoutMs?: number;
 	/** One line per upstream call. */
 	log?: (line: string) => void;
+	/** Asked before SSF for tournaments, and given those `isArchivable` passes. */
+	archive?: TournamentArchive;
 }
 
 /** Largest batch accepted, the SDK's own chunk size. */
@@ -69,7 +82,8 @@ export function createSsfProxy(options: SsfProxyOptions = {}) {
 		maxBytes = 200 * 1024 * 1024,
 		concurrency = 8,
 		timeoutMs = 30_000,
-		log = console.log
+		log = console.log,
+		archive
 	} = options;
 
 	const cache = new AnswerCache(maxBytes, now);
@@ -78,7 +92,7 @@ export function createSsfProxy(options: SsfProxyOptions = {}) {
 	let waits: { at: number; ms: number }[] = [];
 	const limit = limiter(concurrency, now, (ms) => waits.push({ at: now(), ms }));
 	const startedAt = now();
-	const counts = { hits: 0, misses: 0, stale: 0, upstreamCalls: 0 };
+	const counts = { hits: 0, misses: 0, stale: 0, archived: 0, upstreamCalls: 0 };
 	/** When each failed upstream call happened, for "errors in the last hour". */
 	let failures: number[] = [];
 
@@ -124,20 +138,30 @@ export function createSsfProxy(options: SsfProxyOptions = {}) {
 	async function cachedGet(path: string, rule: Rule): Promise<ProxyAnswer> {
 		const hit = cache.fresh(path);
 		if (hit) return { ...hit, cache: 'HIT' };
-		let missed = false;
+		let missed: 'MISS' | 'ARCHIVE' | null = null;
 		const entry = await cache.load(path, async () => {
-			missed = true;
+			const archived = rule.kind === 'tournament' ? await archive?.find(path) : null;
+			if (archived) {
+				missed = 'ARCHIVE';
+				return store(path, { status: 200, contentType: JSON_TYPE, body: archived }, TTL.archived);
+			}
+			missed = 'MISS';
 			return loadGet(path, rule);
 		});
 		// A 2xx is always cached with a TTL, so an expired one can only be the last
 		// good copy, served because SSF just failed.
 		const ok = entry.status >= 200 && entry.status < 300;
 		if (ok && entry.expires <= now()) return { ...entry, cache: 'STALE' };
-		return { ...entry, cache: missed ? 'MISS' : 'HIT' };
+		return { ...entry, cache: missed ?? 'HIT' };
 	}
 
 	async function loadGet(path: string, rule: Rule): Promise<Entry> {
 		const answer = await upstream(path);
+		if (archive && rule.kind === 'tournament' && answer.status === 200) {
+			const tournament = parse<TournamentDto>(answer.body);
+			// In the background: the visitor never waits for Postgres.
+			if (tournament && isArchivable(tournament, new Date(now()))) void archive.keep(tournament);
+		}
 		return store(path, answer, await ttlFor(rule, answer));
 	}
 
@@ -255,6 +279,7 @@ export function createSsfProxy(options: SsfProxyOptions = {}) {
 	function counted(answer: ProxyAnswer): ProxyAnswer {
 		if (answer.cache === 'HIT') counts.hits++;
 		else if (answer.cache === 'STALE') counts.stale++;
+		else if (answer.cache === 'ARCHIVE') counts.archived++;
 		else counts.misses++;
 		return answer;
 	}
@@ -277,10 +302,12 @@ export function createSsfProxy(options: SsfProxyOptions = {}) {
 	}
 
 	/**
-	 * Forget a tournament: itself, its groups and their results, so the next visit asks SSF
-	 * (after an organiser's correction). Its groups are read from the cached copies.
+	 * Forget a tournament: itself, its groups and their results, in memory and in the archive, so
+	 * the next visit asks SSF (after an organiser's correction). Its groups are read from the
+	 * cached copies. Returns how many memory entries went.
 	 */
-	function clearTournament(tournamentId: number): number {
+	async function clearTournament(tournamentId: number): Promise<number> {
+		await archive?.forget(tournamentId);
 		const groups = new Set<number>();
 		cache.clear((key, entry) => {
 			const tournament = /^\/tournament\/(?:tournament|group|class)\/id\/\d+$/.test(key)
@@ -360,14 +387,6 @@ function pairOf(key: string): PlayerPair {
 
 function playerRule(key: string): Rule {
 	return { kind: 'playerOnDate', date: pairOf(key).date };
-}
-
-type ClassLike = { groups?: { id: number }[]; subClasses?: ClassLike[] };
-
-function groupIdsOf(tournament: TournamentDto): number[] {
-	const walk = (classes: ClassLike[] | undefined): number[] =>
-		(classes ?? []).flatMap((c) => [...(c.groups ?? []).map((g) => g.id), ...walk(c.subClasses)]);
-	return walk(tournament.rootClasses as ClassLike[] | undefined);
 }
 
 function parse<T>(body: string): T | null {

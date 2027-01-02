@@ -1,9 +1,9 @@
 import { render, screen } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { GameDto, TournamentDto } from '$lib/api';
+import { buildParticipations, groupSummaries } from '$lib/player/participations';
 import { PLAYER_PROFILE_KEY, PlayerProfileState } from '$lib/stores/playerProfile.svelte';
-import { tournamentCache } from '$lib/stores/tournamentCache.svelte';
 import PlayerHistory from './PlayerHistory.svelte';
 
 const INDIVIDUAL = 3;
@@ -48,8 +48,6 @@ const tournament = (
 const game = (groupId: number): GameDto =>
 	({ id: groupId, groupiD: groupId, whiteId: 500, blackId: 600, result: 1 }) as GameDto;
 
-afterEach(() => tournamentCache._reset());
-
 /**
  * A real store with its state set directly. The class holds no effects and does
  * no fetching until `load` is called, which is what makes this possible — and is
@@ -68,15 +66,20 @@ function setup(prepare: (state: PlayerProfileState) => void = () => {}) {
 }
 
 /**
- * Seed the real derivation through its public seams rather than stubbing the
- * getters: the store builds its lists from `games` and the shared tournament
- * cache, and going through both is what proves the wiring.
+ * Seed the store with what the server would answer for these tournaments, built by the
+ * server's own functions, so the tab sees real rows and summaries.
  */
 function withTournaments(state: PlayerProfileState, rows: [number, string, number, number[]?][]) {
-	for (const [groupId, name, type, rated] of rows) {
-		tournamentCache.add(groupId, tournament(groupId * 10, groupId, name, type, rated));
-	}
+	const byGroup = new Map(
+		rows.map(([groupId, name, type, rated]) => [
+			groupId,
+			tournament(groupId * 10, groupId, name, type, rated)
+		])
+	);
+	const tournamentOf = (groupId: number) => byGroup.get(groupId);
 	state.games = rows.map(([groupId]) => game(groupId));
+	state.tournaments = buildParticipations(state.games, [], 500, tournamentOf);
+	state.groups = groupSummaries(state.games, [], tournamentOf);
 }
 
 describe('the tab bar', () => {

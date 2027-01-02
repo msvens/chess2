@@ -14,16 +14,15 @@
  */
 import {
 	calculatePlayerResult,
-	findTournamentGroup,
 	isCountableResult,
 	isWalkoverResultCode,
 	normalizeEloLookupDate,
 	parseLocalDate,
 	type GameDisplay,
 	type GameDto,
-	type PlayerInfoDto,
-	type TournamentDto
+	type PlayerInfoDto
 } from '$lib/api';
+import type { GroupSummary } from '$lib/player/participations';
 import type { PlayerMatch } from '$lib/results/playerMatches';
 import {
 	performanceGame,
@@ -70,33 +69,26 @@ export function headToHeadGames(
 /**
  * Rating date and algorithm per group.
  *
- * The date is the group's start, falling back to the tournament's — games carry
- * no date of their own. Normalised to a month because that is the granularity
- * SSF publishes ratings at.
+ * The date is the group's start, falling back to the tournament's (the summary's `start`) — games
+ * carry no date of their own. Normalised to a month because that is the granularity SSF publishes
+ * ratings at.
  */
 export function groupMetaFor(
 	games: readonly GameDto[],
-	tournamentOf: (groupId: number) => TournamentDto | undefined
+	groupOf: (groupId: number) => GroupSummary | undefined
 ): Map<number, GroupMeta> {
 	const meta = new Map<number, GroupMeta>();
-
 	for (const game of games) {
 		if (meta.has(game.groupiD)) continue;
-
-		const tournament = tournamentOf(game.groupiD);
-		if (!tournament) continue;
-		const found = findTournamentGroup(tournament, game.groupiD);
-		if (!found) continue;
-
-		const when = parseLocalDate(found.group.start || tournament.start).getTime();
+		const group = groupOf(game.groupiD);
+		if (!group || group.start === null || group.rankingAlgorithm === null) continue;
+		const when = parseLocalDate(group.start).getTime();
 		if (Number.isNaN(when)) continue;
-
 		meta.set(game.groupiD, {
 			date: normalizeEloLookupDate(when),
-			rankingAlgorithm: found.group.rankingAlgorithm
+			rankingAlgorithm: group.rankingAlgorithm
 		});
 	}
-
 	return meta;
 }
 
@@ -104,28 +96,20 @@ export function groupMetaFor(
  * When each group was played: its start, falling back to the tournament's.
  *
  * Games carry no date of their own, so this is the best date a game has — two
- * games from the same group share it. Groups whose tournament is not loaded yet,
- * or that have no parseable date, are left out.
+ * games from the same group share it. Groups with no summary yet, or no parseable
+ * date, are left out.
  */
 export function groupStarts(
 	games: readonly GameDto[],
-	tournamentOf: (groupId: number) => TournamentDto | undefined
+	groupOf: (groupId: number) => GroupSummary | undefined
 ): Map<number, string> {
 	const starts = new Map<number, string>();
-
 	for (const game of games) {
 		if (starts.has(game.groupiD)) continue;
-
-		const tournament = tournamentOf(game.groupiD);
-		if (!tournament) continue;
-		const found = findTournamentGroup(tournament, game.groupiD);
-		if (!found) continue;
-
-		const start = found.group.start || tournament.start;
-		if (Number.isNaN(parseLocalDate(start).getTime())) continue;
+		const start = groupOf(game.groupiD)?.start;
+		if (!start || Number.isNaN(parseLocalDate(start).getTime())) continue;
 		starts.set(game.groupiD, start);
 	}
-
 	return starts;
 }
 

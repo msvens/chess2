@@ -212,7 +212,7 @@ export interface Translations {
 			title: string;
 			/** `{entries}`, `{size}`, `{since}` */
 			summary: string;
-			/** `{hits}`, `{misses}`, `{stale}`, `{calls}`, `{errors}` */
+			/** `{hits}`, `{misses}`, `{stale}`, `{archived}`, `{calls}`, `{errors}` */
 			traffic: string;
 			/** `{limit}`, `{queued}`, `{wait}` (ms) */
 			queue: string;
@@ -489,8 +489,6 @@ export interface Translations {
 			tournamentHistory: {
 				title: string;
 				loading: string;
-				/** `{done}` and `{total}`: tournaments fetched so far. */
-				loadingProgress: string;
 				error: string;
 				noTournaments: string;
 				/** The time-control filter left nothing to show. */
@@ -1178,7 +1176,7 @@ const translations: Record<Language, Translations> = {
 				title: 'SSF cache',
 				summary: '{entries} answers, {size}, since {since}',
 				traffic:
-					'{hits} hits, {misses} misses, {stale} stale · {calls} calls to SSF, {errors} failed in the last hour',
+					'{hits} hits, {misses} misses, {stale} stale, {archived} from the archive · {calls} calls to SSF, {errors} failed in the last hour',
 				queue:
 					'At most {limit} calls to SSF at a time · {queued} waited for a free slot in the last hour, the longest {wait} ms',
 				tournamentId: 'Tournament id',
@@ -1432,7 +1430,6 @@ const translations: Record<Language, Translations> = {
 				tournamentHistory: {
 					title: 'Tournament History',
 					loading: 'Loading tournaments...',
-					loadingProgress: 'Loading tournaments ({done} of {total})...',
 					error: 'Could not retrieve data',
 					noTournaments: 'No tournament history found.',
 					noTournamentsOfType: 'No tournaments of this game type.',
@@ -2085,7 +2082,7 @@ const translations: Record<Language, Translations> = {
 				title: 'SSF-cache',
 				summary: '{entries} svar, {size}, sedan {since}',
 				traffic:
-					'{hits} träffar, {misses} missar, {stale} gamla · {calls} anrop till SSF, {errors} misslyckade senaste timmen',
+					'{hits} träffar, {misses} missar, {stale} gamla, {archived} från arkivet · {calls} anrop till SSF, {errors} misslyckade senaste timmen',
 				queue:
 					'Högst {limit} anrop till SSF åt gången · {queued} väntade på en ledig plats senaste timmen, längst {wait} ms',
 				tournamentId: 'Turnerings-id',
@@ -2340,7 +2337,6 @@ const translations: Record<Language, Translations> = {
 				tournamentHistory: {
 					title: 'Turneringshistorik',
 					loading: 'Laddar turneringar...',
-					loadingProgress: 'Laddar turneringar ({done} av {total})...',
 					error: 'Kunde inte hämta data',
 					noTournaments: 'Ingen turneringshistorik hittades.',
 					noTournamentsOfType: 'Inga turneringar med den här speltypen.',

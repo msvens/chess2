@@ -27,7 +27,7 @@ export const actions: Actions = {
 		requireAdmin(event);
 		const id = await idFrom(event.request);
 		if (id === null) return fail(400, { badId: 'tournament' as const });
-		return { cleared: ssfProxy.clearTournament(id) };
+		return { cleared: await ssfProxy.clearTournament(id) };
 	},
 	clearPlayer: async (event) => {
 		requireAdmin(event);

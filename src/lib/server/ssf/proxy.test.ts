@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { TTL } from './policy';
-import { createSsfProxy, parsePlayerPairs } from './proxy';
+import { createSsfProxy, parsePlayerPairs, type TournamentArchive } from './proxy';
 
 const BASE = 'https://ssf.test';
 const NOW = new Date(2026, 11, 31, 12).getTime();
@@ -39,7 +39,7 @@ afterEach(() => {
 });
 
 /** The proxy, calling the fake SSF through the global `fetch` (as the SDK's batch does). */
-function setup(routes: Record<string, Route>, concurrency = 8) {
+function setup(routes: Record<string, Route>, concurrency = 8, archive?: TournamentArchive) {
 	const ssf = fakeSsf(routes);
 	vi.stubGlobal('fetch', ssf.fetchFn);
 	const clock = { now: NOW };
@@ -47,7 +47,8 @@ function setup(routes: Record<string, Route>, concurrency = 8) {
 		now: () => clock.now,
 		baseUrl: BASE,
 		concurrency,
-		log: () => {}
+		log: () => {},
+		archive
 	});
 	return { proxy, ssf, clock };
 }
@@ -363,7 +364,7 @@ describe('createSsfProxy admin actions', () => {
 		for (const path of paths) await proxy.get(path);
 
 		// The four, plus /tournament/group/id/50, which the results' TTL lookup cached.
-		expect(proxy.clearTournament(5)).toBe(5);
+		expect(await proxy.clearTournament(5)).toBe(5);
 
 		for (const path of paths) await proxy.get(path);
 		expect(ssf.calls.filter((c) => c === 'GET /tournament/tournament/id/50')).toHaveLength(1);
@@ -428,5 +429,76 @@ describe('createSsfProxy admin actions', () => {
 		});
 		clock.now += 61 * 60_000;
 		expect(proxy.stats()).toMatchObject({ queuedLastHour: 0, longestWaitLastHour: 0 });
+	});
+});
+
+/** An archive in a map, recording what the proxy asks of it. */
+function fakeArchive(stored: Record<string, unknown> = {}) {
+	const asked: string[] = [];
+	const kept: number[] = [];
+	const forgotten: number[] = [];
+	const archive: TournamentArchive = {
+		async find(path) {
+			asked.push(path);
+			return path in stored ? JSON.stringify(stored[path]) : null;
+		},
+		async keep(tournament) {
+			kept.push(tournament.id);
+		},
+		async forget(tournamentId) {
+			forgotten.push(tournamentId);
+		}
+	};
+	return { archive, asked, kept, forgotten };
+}
+
+describe('createSsfProxy with an archive', () => {
+	it('answers a tournament from the archive without asking SSF, then from memory', async () => {
+		const archive = fakeArchive({ '/tournament/group/id/10': finishedTournament });
+		const { proxy, ssf } = setup({}, 8, archive.archive);
+
+		const first = await proxy.get('/tournament/group/id/10');
+		expect(first?.cache).toBe('ARCHIVE');
+		expect(JSON.parse(first!.body)).toEqual(finishedTournament);
+		expect((await proxy.get('/tournament/group/id/10'))?.cache).toBe('HIT');
+		expect(ssf.calls).toEqual([]);
+		expect(archive.asked).toEqual(['/tournament/group/id/10']);
+		expect(proxy.stats().archived).toBe(1);
+	});
+
+	it('asks SSF when the archive has nothing, and archives only what is safely over', async () => {
+		const archive = fakeArchive();
+		const { proxy } = setup(
+			{
+				'/tournament/tournament/id/1': () => ({ status: 200, body: finishedTournament }),
+				'/tournament/tournament/id/2': () => ({ status: 200, body: ongoingTournament })
+			},
+			8,
+			archive.archive
+		);
+
+		expect((await proxy.get('/tournament/tournament/id/1'))?.cache).toBe('MISS');
+		await proxy.get('/tournament/tournament/id/2');
+		expect(archive.kept).toEqual([1]);
+	});
+
+	it('never asks the archive for anything but tournaments', async () => {
+		const archive = fakeArchive();
+		const { proxy } = setup(
+			{ '/tournamentresults/table/id/10': () => ({ status: 200, body: [] }) },
+			8,
+			archive.archive
+		);
+		await proxy.get('/tournamentresults/table/id/10');
+		// The results' TTL looks the group's tournament up, which may ask the archive.
+		expect(archive.asked.every((path) => path.startsWith('/tournament/'))).toBe(true);
+		expect(archive.asked).not.toContain('/tournamentresults/table/id/10');
+	});
+
+	it('forgets a cleared tournament in the archive too', async () => {
+		const archive = fakeArchive();
+		const { proxy } = setup({}, 8, archive.archive);
+		await proxy.clearTournament(7);
+		expect(archive.forgotten).toEqual([7]);
 	});
 });

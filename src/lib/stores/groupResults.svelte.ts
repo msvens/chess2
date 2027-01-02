@@ -34,7 +34,6 @@ import {
 } from '$lib/api';
 import { buildPlayerMap } from '$lib/results/playerMap';
 import { playerCache, type PlayerDateRequest } from './playerCache.svelte';
-import { tournamentCache } from './tournamentCache.svelte';
 import { language } from './language.svelte';
 import { getTranslation } from '$lib/translations';
 
@@ -164,9 +163,6 @@ export class GroupResultsState {
 			}
 
 			this.tournament = response.data;
-			// Seed the shared cache so a sibling page does not refetch this.
-			tournamentCache.add(groupId, response.data);
-
 			const found = findTournamentGroup(response.data, groupId);
 			this.group = found?.group ?? null;
 			this.roundsMap = new SvelteMap(

@@ -1,40 +1,52 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { GameDto, PlayerInfoDto, TournamentDto } from '$lib/api';
+import {
+	buildParticipations,
+	groupSummaries,
+	type PlayerTournaments
+} from '$lib/player/participations';
 import { PlayerProfileState } from './playerProfile.svelte';
 import { playerCache } from './playerCache.svelte';
-import { tournamentCache } from './tournamentCache.svelte';
-import { batchOver, firingItems } from '../../test-utils/batch';
+import { batchOver } from '../../test-utils/batch';
 
 const ME = 348805;
 const INDIVIDUAL = 3;
 const ALLSVENSKAN = 2;
 
 const getMemberGames = vi.fn();
-const getMemberTournamentResults = vi.fn();
 const getPlayerInfo = vi.fn();
-const getTournamentFromGroupBatch = vi.fn();
+/** What `GET /api/v1/players/{id}/tournaments` answers: the body, or an HTTP status. */
+const historyFor = vi.fn<(memberId: number) => PlayerTournaments | number>();
 
-// The caches are exercised for real — they are the interesting half. Only the
-// network under them is faked.
+// The player cache is exercised for real — it is the interesting half. Only the
+// network under it is faked.
 vi.mock('$lib/api', async (importOriginal) => {
 	const actual = await importOriginal<typeof import('$lib/api')>();
 	return {
 		...actual,
 		ResultsService: class {
 			getMemberGames = (...a: unknown[]) => getMemberGames(...a);
-			getMemberTournamentResults = (...a: unknown[]) => getMemberTournamentResults(...a);
 		},
 		PlayerService: class {
 			getPlayerInfo = (...a: unknown[]) => getPlayerInfo(...a);
 			getPlayerInfoBatch = batchOver((id, date) => getPlayerInfo(id, date));
-		},
-		TournamentService: class {
-			getTournamentFromGroupBatch = firingItems((ids, options) =>
-				getTournamentFromGroupBatch(ids, options)
-			);
 		}
 	};
 });
+
+const requested: string[] = [];
+beforeEach(() => {
+	requested.length = 0;
+	vi.stubGlobal('fetch', async (input: string) => {
+		requested.push(input);
+		const id = Number(input.match(/players\/(\d+)\//)?.[1]);
+		const answer = historyFor(id);
+		return typeof answer === 'number'
+			? new Response(null, { status: answer })
+			: Response.json(answer);
+	});
+});
+afterEach(() => vi.unstubAllGlobals());
 
 const player = (id: number, firstName = 'Nils', lastName = 'Grandelius'): PlayerInfoDto =>
 	({ id, firstName, lastName }) as PlayerInfoDto;
@@ -58,23 +70,31 @@ const tournament = (id: number, groupId: number, type = INDIVIDUAL): TournamentD
 		]
 	}) as unknown as TournamentDto;
 
+/** The endpoint's answer for these games, built as the server builds it. */
+const history = (
+	games: GameDto[],
+	typeOf: (groupId: number) => number = () => INDIVIDUAL
+): PlayerTournaments => {
+	const tournamentOf = (groupId: number) => tournament(groupId * 100, groupId, typeOf(groupId));
+	return {
+		participations: buildParticipations(games, [], ME, tournamentOf),
+		groups: groupSummaries(games, [], tournamentOf)
+	};
+};
+
 /** The happy path, so each test overrides only what it is about. */
 function stubAll() {
 	getPlayerInfo.mockImplementation((id: number) =>
 		Promise.resolve({ status: 200, data: player(id) })
 	);
 	getMemberGames.mockResolvedValue({ status: 200, data: [game()] });
-	getMemberTournamentResults.mockResolvedValue({ status: 200, data: [] });
-	getTournamentFromGroupBatch.mockImplementation((ids: number[]) =>
-		Promise.resolve(ids.map((id) => ({ status: 200, data: tournament(id * 100, id) })))
-	);
+	historyFor.mockImplementation(() => history([game()]));
 }
 
 describe('loading a profile', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 		playerCache._reset();
-		tournamentCache._reset();
 		stubAll();
 	});
 
@@ -94,14 +114,16 @@ describe('loading a profile', () => {
 		await loading;
 	});
 
-	it('builds the tournament history from the games', async () => {
+	it('takes the tournament history from the server, in one request', async () => {
 		const state = new PlayerProfileState();
 		await state.load(ME);
 
+		expect(requested).toEqual([`/api/v1/players/${ME}/tournaments`]);
 		expect(state.tournaments).toHaveLength(1);
 		expect(state.tournaments[0]).toMatchObject({ groupId: 10, gameCount: 1, wins: 1 });
+		expect(state.groups[10]?.tournamentName).toBe('Tournament 1000');
 		expect(state.tournamentsLoading).toBe(false);
-		expect(state.tournamentsProgress).toEqual({ done: 1, total: 1 });
+		expect(state.tournamentsFailed).toBe(false);
 	});
 
 	it('splits individual from team events', async () => {
@@ -109,12 +131,9 @@ describe('loading a profile', () => {
 			status: 200,
 			data: [game({ groupiD: 10 }), game({ id: 2, groupiD: 20 })]
 		});
-		getTournamentFromGroupBatch.mockImplementation((ids: number[]) =>
-			Promise.resolve(
-				ids.map((id) => ({
-					status: 200,
-					data: tournament(id * 100, id, id === 20 ? ALLSVENSKAN : INDIVIDUAL)
-				}))
+		historyFor.mockImplementation(() =>
+			history([game({ groupiD: 10 }), game({ id: 2, groupiD: 20 })], (id) =>
+				id === 20 ? ALLSVENSKAN : INDIVIDUAL
 			)
 		);
 
@@ -123,20 +142,6 @@ describe('loading a profile', () => {
 
 		expect(state.individualTournaments.map((t) => t.groupId)).toEqual([10]);
 		expect(state.teamTournaments.map((t) => t.groupId)).toEqual([20]);
-	});
-
-	it('adds events entered but not played', async () => {
-		getMemberTournamentResults.mockResolvedValue({
-			status: 200,
-			// 10 has games already; only 30 is upcoming.
-			data: [{ groupId: 10 }, { groupId: 30 }]
-		});
-
-		const state = new PlayerProfileState();
-		await state.load(ME);
-
-		expect(state.upcomingGroupIds).toEqual([30]);
-		expect(state.tournaments.map((t) => t.groupId).sort()).toEqual([10, 30]);
 	});
 
 	it('fetches every opponent, and no bye or walkover slot', async () => {
@@ -154,11 +159,10 @@ describe('loading a profile', () => {
 		expect(asked.some((id: number) => id < 0)).toBe(false);
 	});
 
-	it('offers the SDK real maps, keyed by what the games reference', async () => {
+	it('offers the SDK a real player map, keyed by what the games reference', async () => {
 		const state = new PlayerProfileState();
 		await state.load(ME);
 
-		expect(state.tournamentMap.get(10)?.name).toBe('Tournament 1000');
 		expect(state.playerMap.get(600)?.id).toBe(600);
 		expect(state.playerMap.get(ME)?.id).toBe(ME);
 	});
@@ -180,7 +184,6 @@ describe('when things go wrong', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 		playerCache._reset();
-		tournamentCache._reset();
 		stubAll();
 	});
 
@@ -220,6 +223,18 @@ describe('when things go wrong', () => {
 		expect(state.games).toEqual([]);
 		expect(state.player?.id).toBe(ME);
 		expect(state.gamesLoading).toBe(false);
+		expect(state.tournamentsLoading).toBe(false);
+	});
+
+	it('marks the history failed, not empty, when the server has no answer', async () => {
+		historyFor.mockReturnValue(502);
+
+		const state = new PlayerProfileState();
+		await state.load(ME);
+
+		expect(state.tournamentsFailed).toBe(true);
+		expect(state.tournaments).toEqual([]);
+		expect(state.gamesFailed).toBe(false);
 		expect(state.tournamentsLoading).toBe(false);
 	});
 
@@ -270,7 +285,6 @@ describe('the selected opponent', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 		playerCache._reset();
-		tournamentCache._reset();
 		stubAll();
 	});
 
