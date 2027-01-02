@@ -9,10 +9,12 @@
  * endpoints 404 with one and its one POST (`/player/list/`) 404s without.
  */
 import {
+	getMonthStartString,
 	getTournamentStatus,
 	type TournamentClassDto,
 	type TournamentClassGroupDto,
-	type TournamentDto
+	type TournamentDto,
+	type TournamentStatus
 } from '@msvens/schack-se-sdk';
 
 const MINUTE = 60_000;
@@ -118,10 +120,8 @@ export function ruleFor(path: string): Rule | null {
 	return null;
 }
 
-type Status = 'upcoming' | 'ongoing' | 'finished' | 'unknown';
-
 /** TTL for a tournament, given the status `getTournamentStatus` reports. */
-export function statusTtl(status: Status): number {
+export function statusTtl(status: TournamentStatus): number {
 	if (status === 'finished') return TTL.finished;
 	if (status === 'upcoming') return TTL.upcoming;
 	if (status === 'ongoing') return TTL.ongoingTournament;
@@ -142,7 +142,11 @@ export function resultsTtl(ends: (string | undefined)[], now: Date): number {
 }
 
 /** TTL for a tournament: by its status, and `archived` once it ended over `archivedAfter` ago. */
-export function tournamentTtl(status: Status, end: string | undefined, now: Date): number {
+export function tournamentTtl(
+	status: TournamentStatus,
+	end: string | undefined,
+	now: Date
+): number {
 	const ago = endedAgo([end], now);
 	if (status === 'finished' && ago !== null && ago > TTL.archivedAfter) return TTL.archived;
 	return statusTtl(status);
@@ -189,7 +193,7 @@ export function isArchivable(tournament: TournamentDto, now: Date): boolean {
  * that month is published); in the current month (or a future date) they can.
  */
 export function playerTtl(date: string, now: Date): number {
-	const currentMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+	const currentMonth = getMonthStartString(now.getTime()).slice(0, 7);
 	return date.slice(0, 7) < currentMonth ? TTL.playerPastMonth : TTL.playerCurrentMonth;
 }
 
