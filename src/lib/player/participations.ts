@@ -13,20 +13,29 @@
 import {
 	calculatePlayerPoints,
 	calculatePlayerResult,
+	filterGamesByTimeControl,
 	findTournamentGroup,
 	getOpponentKind,
 	isTeamTournament,
 	parseLocalDate,
+	type GameDisplay,
 	type GameDto,
 	type PlayerInfoDto,
 	type TournamentDto
 } from '$lib/api';
 import { groupLabel } from '$lib/components/tournaments/groupLabel';
+import { tournamentTimeControl, type TournamentTimeControl } from './tournamentTimeControl';
 
-/** One group this player took part in, with their record in it. */
+/**
+ * One group this player took part in, with their record in it. Built on the server
+ * (`GET /api/v1/players/{id}/tournaments`), which has the full tournaments; the browser only
+ * gets what the page shows.
+ */
 export interface TournamentParticipation {
 	groupId: number;
-	tournament: TournamentDto;
+	tournamentId: number;
+	tournamentName: string;
+	city: string;
 	gameCount: number;
 	/** The group as lists of groups name it: `Grupp A`, `Div 2` or `Elit, Grupp 1`. */
 	groupLabel: string;
@@ -38,8 +47,37 @@ export interface TournamentParticipation {
 	losses: number;
 	/** In the event's own point system, so Schackfyran's 3-2-1 stays 3-2-1. */
 	totalPoints: number;
+	/** Null when the tournament no longer lists the group: it counts under "all" only. */
+	timeControl: TournamentTimeControl | null;
 	/** Registered, but no games played yet. */
 	isUpcoming?: boolean;
+}
+
+/** How the SDK files a group's games (`filterGamesByTimeControl`): one type per group. */
+export type GameTimeControl = 'standard' | 'rapid' | 'blitz' | 'unrated';
+
+const GAME_TIME_CONTROLS: readonly GameTimeControl[] = ['standard', 'rapid', 'blitz', 'unrated'];
+
+/**
+ * What the profile's games need to know about a group, in place of its whole tournament.
+ * A group whose tournament could not be found is absent, which the SDK's helpers treat the same
+ * way: its games count as standard and show as `Group {id}`.
+ */
+export interface GroupSummary {
+	tournamentId: number;
+	tournamentName: string;
+	/** The group's start, else the tournament's; null when the tournament no longer lists the group. */
+	start: string | null;
+	/** Null when the tournament no longer lists the group. */
+	rankingAlgorithm: number | null;
+	/** Null for a group with no games. */
+	gameTimeControl: GameTimeControl | null;
+}
+
+/** The answer of `GET /api/v1/players/{id}/tournaments`. */
+export interface PlayerTournaments {
+	participations: TournamentParticipation[];
+	groups: Record<number, GroupSummary>;
 }
 
 /** A player's record within one group. */
@@ -123,6 +161,67 @@ export function tournamentMapFor(
 		if (tournament) map.set(groupId, tournament);
 	}
 	return map;
+}
+
+/**
+ * A summary per group, for the profile's games. The time control is the one the SDK files the
+ * group's games under, asked of `filterGamesByTimeControl` itself, so the browser filters exactly
+ * as it did with the full tournaments.
+ */
+export function groupSummaries(
+	games: readonly GameDto[],
+	upcoming: readonly number[],
+	tournamentOf: (groupId: number) => TournamentDto | undefined
+): Record<number, GroupSummary> {
+	const map = tournamentMapFor(games, upcoming, tournamentOf);
+	const summaries: Record<number, GroupSummary> = {};
+	for (const [groupId, tournament] of map) {
+		const found = findTournamentGroup(tournament, groupId);
+		const groupGames = games.filter((game) => game.groupiD === groupId);
+		summaries[groupId] = {
+			tournamentId: tournament.id,
+			tournamentName: tournament.name,
+			start: found ? found.group.start || tournament.start : null,
+			rankingAlgorithm: found ? found.group.rankingAlgorithm : null,
+			gameTimeControl:
+				groupGames.length === 0
+					? null
+					: (GAME_TIME_CONTROLS.find(
+							(kind) => filterGamesByTimeControl(groupGames, map, kind).length > 0
+						) ?? null)
+		};
+	}
+	return summaries;
+}
+
+/**
+ * The games filed under one time control, as `filterGamesByTimeControl` files them: a group with
+ * no summary counts as standard, as the SDK counts one it has no tournament for.
+ */
+export function gamesByTimeControl<G extends Pick<GameDto, 'groupiD'>>(
+	games: readonly G[],
+	groups: Readonly<Record<number, GroupSummary>>,
+	kind: 'all' | GameTimeControl
+): G[] {
+	if (kind === 'all') return [...games];
+	return games.filter((game) => (groups[game.groupiD]?.gameTimeControl ?? 'standard') === kind);
+}
+
+/**
+ * Display rows with their tournament filled in. `gamesToDisplayFormat` is given no tournaments
+ * (the browser has only summaries), so this sets the two fields it would have taken from them,
+ * keeping its `Group {id}` fallback for a group without one.
+ */
+export function withTournaments(
+	rows: GameDisplay[],
+	groups: Readonly<Record<number, GroupSummary>>
+): GameDisplay[] {
+	return rows.map((row) => {
+		const group = groups[row.groupId];
+		return group
+			? { ...row, tournamentId: group.tournamentId, tournamentName: group.tournamentName }
+			: row;
+	});
 }
 
 /** The same, for the players these games name — the member included. */
@@ -222,7 +321,9 @@ function participation(
 
 	return {
 		groupId,
-		tournament,
+		tournamentId: tournament.id,
+		tournamentName: tournament.name,
+		city: tournament.city,
 		gameCount: record.gameCount,
 		groupLabel: found ? groupLabel(tournament, found.group) : '',
 		groupStartDate: found?.group.start || tournament.start,
@@ -232,6 +333,7 @@ function participation(
 		draws: record.draws,
 		losses: record.losses,
 		totalPoints: record.totalPoints,
+		timeControl: found ? tournamentTimeControl(found.group) : null,
 		...(isUpcoming ? { isUpcoming: true } : {})
 	};
 }

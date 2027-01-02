@@ -14,7 +14,6 @@
 	import NotFound from '$lib/components/layout/NotFound.svelte';
 	import PageLayout from '$lib/components/layout/PageLayout.svelte';
 	import { TournamentService } from '$lib/api';
-	import { tournamentCache } from '$lib/stores/tournamentCache.svelte';
 	import { language } from '$lib/stores/language.svelte';
 	import { getTranslation } from '$lib/translations';
 
@@ -47,8 +46,6 @@
 			return;
 		}
 
-		// Seed the cache so the group page does not fetch this again.
-		tournamentCache.add(firstGroup.id, response.data);
 		await goto(`/results/${tournamentId}/${firstGroup.id}`, { replaceState: true });
 	});
 </script>

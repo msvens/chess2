@@ -59,6 +59,7 @@
 					hits: data.cache.hits,
 					misses: data.cache.misses,
 					stale: data.cache.stale,
+					archived: data.cache.archived,
 					calls: data.cache.upstreamCalls,
 					errors: data.cache.upstreamErrorsLastHour
 				})}

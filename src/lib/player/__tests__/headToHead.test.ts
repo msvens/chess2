@@ -16,6 +16,7 @@ import {
 	summarise,
 	type GroupMeta
 } from '$lib/player/headToHead';
+import { groupSummaries } from '$lib/player/participations';
 
 const ME = 500;
 const RIVAL = 600;
@@ -55,7 +56,12 @@ const player = (
 /** January 2025, as `normalizeEloLookupDate` would render it. */
 const JAN = new Date(2025, 0, 1).getTime();
 
-const lookup = (entries: Record<number, TournamentDto>) => (groupId: number) => entries[groupId];
+/** A group's summary, as the server builds it from its tournament. */
+const summaryOf = (groupId: number, t: TournamentDto) =>
+	groupSummaries([game({ groupiD: groupId })], [], () => t)[groupId];
+
+const lookup = (entries: Record<number, TournamentDto>) => (groupId: number) =>
+	entries[groupId] ? summaryOf(groupId, entries[groupId]) : undefined;
 
 describe('picking out the shared games', () => {
 	it('keeps games between these two, whichever colour each had', () => {
@@ -105,7 +111,7 @@ describe('when and how a group counted', () => {
 		let calls = 0;
 		groupMetaFor([game({ id: 1 }), game({ id: 2 }), game({ id: 3 })], (id) => {
 			calls += 1;
-			return tournament(id, RANKING.standard);
+			return summaryOf(id, tournament(id, RANKING.standard));
 		});
 		expect(calls).toBe(1);
 	});

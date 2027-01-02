@@ -1,15 +1,13 @@
 import { render, screen } from '@testing-library/svelte';
 import { describe, expect, it } from 'vitest';
-import type { TournamentDto } from '$lib/api';
 import type { TournamentParticipation } from '$lib/player/participations';
 import PlayerTournamentList from './PlayerTournamentList.svelte';
 
-const tournament = (over: Partial<TournamentDto> = {}): TournamentDto =>
-	({ id: 6084, name: 'Rilton Cup', city: 'Stockholm', ...over }) as TournamentDto;
-
 const row = (over: Partial<TournamentParticipation> = {}): TournamentParticipation => ({
 	groupId: 17040,
-	tournament: tournament(),
+	tournamentId: 6084,
+	tournamentName: 'Rilton Cup',
+	city: 'Stockholm',
 	gameCount: 9,
 	groupLabel: 'Grupp A',
 	groupStartDate: '2025-06-27',
@@ -19,26 +17,15 @@ const row = (over: Partial<TournamentParticipation> = {}): TournamentParticipati
 	draws: 3,
 	losses: 1,
 	totalPoints: 6.5,
+	timeControl: 'standard',
 	...over
 });
 
 describe('a history row', () => {
-	it('counts the tournaments while they load, once their number is known', () => {
-		render(PlayerTournamentList, {
-			tournaments: [],
-			loading: true,
-			progress: { done: 23, total: 62 }
-		});
-		expect(screen.getByText(/23.*62/)).toBeInTheDocument();
-	});
-
-	it('says only that it is loading before the number is known', () => {
-		render(PlayerTournamentList, {
-			tournaments: [],
-			loading: true,
-			progress: { done: 0, total: 0 }
-		});
-		expect(screen.queryByText(/\d+.*\d+/)).toBeNull();
+	it('says it is loading, with no count', () => {
+		render(PlayerTournamentList, { tournaments: [], loading: true });
+		expect(screen.getByText('Laddar turneringar...')).toBeInTheDocument();
+		expect(screen.queryByText(/\d/)).toBeNull();
 	});
 
 	it('links the name to the group it is for', () => {

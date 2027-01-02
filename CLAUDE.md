@@ -40,9 +40,21 @@ work here is moving the browser's aggregation onto that server, page by page.
   return `ApiResponse<T>` (`{ data?, error?, status }`) and **never throw** — check
   `response.data` / `response.status`.
 - **Rendering**: client-rendered — `ssr = false` / `prerender = false` in `src/routes/+layout.ts`,
-  on `adapter-node`. Public pages fetch their data client-side (no server `load`). Server code
-  lives under `$lib/server/` and is reached through `+server.ts` routes under `/api`, and through
-  the `/admin` page's server load and form actions.
+  on `adapter-node`. Public pages fetch their data client-side (no server `load`), from the SSF
+  proxy or from chess2's own endpoints. Server code lives under `$lib/server/` and is reached through
+  `+server.ts` routes under `/api`, and through the `/admin` page's server load and form actions.
+- **SDK first.** Before writing any SSF logic (dates, status, rating types, groups, results), look
+  through the SDK's exports (`node_modules/@msvens/schack-se-sdk/dist/utils/*.d.ts`) and build on
+  them. If something is missing, it is an SDK request, not app code.
+- **Aggregation moves to the server, page by page** (the chess2 plan). Pattern:
+  - an endpoint `src/routes/api/v1/<thing>/+server.ts`, thin;
+  - the logic as a pure function in `$lib/server/<domain>/` that takes an `SsfRead`;
+  - the store keeps its staged loading and calls `fetch('/api/v1/…')`.
+  - Server code reaches SSF only through `readSsf` (`$lib/server/ssf/read.ts`), so everything shares
+    the proxy's cache, limit and archive.
+  - Shared row types and pure builders live in `$lib/<domain>/`, used by both sides.
+  - First endpoint: `GET /api/v1/players/{id}/tournaments` (the profile's history rows plus a summary
+    per group; `$lib/server/players/tournaments.ts`).
 - **Shared UI: `@msvens/mellow-ui`** (pinned to a git tag). Buttons, links, the navbar and footer,
   fields, dropdowns, tabs, tables, notices, popovers and the theme store come from it. **Check its `COMPONENTS.md`
   (`node_modules/@msvens/mellow-ui/COMPONENTS.md`) before creating a UI component.** If one lacks
@@ -89,7 +101,7 @@ results only 5 s until it ended more than 3 days ago, so live following stays as
 never make that depend on SSF's unreliable status or dates alone), sends at most 8 calls to SSF at a time, serves the last good answer
 while SSF fails, and answers `POST /player/list/` pair by pair from the same cache. Only the
 endpoints the SDK emits are allowed through; add a new SDK endpoint to `policy.ts` or it 404s.
-Answers carry `X-Cache: HIT | MISS | STALE`.
+Answers carry `X-Cache: HIT | MISS | STALE | ARCHIVE`.
 
 **Never normalise trailing slashes.** The SSF API is inconsistent: GET endpoints 404 _with_ a
 trailing slash, its one POST (`/player/list/`) 404s _without_. The SDK emits the correct form per
@@ -112,8 +124,20 @@ trailing slash; `upstream.integration.test.ts` guards that too.
 # Database
 
 Postgres via Drizzle (`drizzle-orm/postgres-js`), for what must survive a restart: data refresh
-times (`data_refresh`) and site settings (`setting`). **Never SSF data** — that is only cached in
-memory by the SSF proxy. Schema in `src/lib/server/db/schema.ts`; services beside it in
+times (`data_refresh`), site settings (`setting`), and the **tournament archive**. SSF data is
+otherwise only cached in memory by the SSF proxy.
+
+The archive (`archived_tournament` and `archived_group`, service `$lib/server/ssf/archive.ts`) keeps
+tournaments that are safely over, so SSF is asked for each once, restarts included.
+
+- **What goes in:** `isArchivable` in `policy.ts` decides. Every group must already have been
+  finished 30 days ago, as the SDK's `getTournamentStatus({ tournament, group }, …)` judges it.
+- **How it's used:** the proxy asks the archive before SSF on a memory miss (`X-Cache: ARCHIVE`).
+- **What stays out:** results and standings are never archived, so live following is untouched.
+- **Clearing:** `/admin` "clear tournament" deletes the stored copy too.
+- **Failure:** best effort. A database error counts as "not archived".
+
+Schema in `src/lib/server/db/schema.ts`; services beside it in
 `$lib/server/` (`dataRefresh.ts`, `settings.ts`). Env vars are declared and validated in
 `src/env.ts` and read from `$app/env/private`.
 

@@ -3,10 +3,11 @@ import {
 	PointSystem,
 	RatingAlgorithm,
 	RoundRatedType,
+	type GameDto,
 	type TournamentClassGroupDto,
 	type TournamentDto
 } from '$lib/api';
-import type { TournamentParticipation } from '../participations';
+import { buildParticipations, type TournamentParticipation } from '../participations';
 import {
 	countByTimeControl,
 	filterByTimeControl,
@@ -29,15 +30,17 @@ const group = (
 		tournamentRounds: rated.map((r, i) => ({ roundNumber: i + 1, rated: r }))
 	}) as unknown as TournamentClassGroupDto;
 
-/** One participation row, its tournament holding the given group. */
-const row = (g: TournamentClassGroupDto, groupId = g.id): TournamentParticipation =>
-	({
-		groupId,
-		tournament: {
-			id: g.id * 10,
-			rootClasses: [{ classID: 1, className: '', groups: [g] }]
-		} as unknown as TournamentDto
-	}) as TournamentParticipation;
+/** One participation row as the server builds it, its tournament holding the given group. */
+const row = (g: TournamentClassGroupDto, groupId = g.id): TournamentParticipation => {
+	const tournament = {
+		id: g.id * 10,
+		name: 'T',
+		type: 3,
+		rootClasses: [{ classID: 1, className: '', groups: [g] }]
+	} as unknown as TournamentDto;
+	const game = { id: 1, groupiD: groupId, whiteId: 1, blackId: 2, result: 1 } as GameDto;
+	return buildParticipations([game], [], 1, () => tournament)[0];
+};
 
 describe('tournamentTimeControl', () => {
 	it('is the one type every rated round is played at', () => {

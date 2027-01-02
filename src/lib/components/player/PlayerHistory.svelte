@@ -99,7 +99,8 @@
 <!-- The filter shows only once there is a loaded list to narrow; loading, an
      error and an empty history keep the list's own messages. -->
 {#snippet tournamentTab(rows: TournamentParticipation[])}
-	{@const ready = !profile.tournamentsLoading && !profile.gamesFailed && rows.length > 0}
+	{@const failed = profile.gamesFailed || profile.tournamentsFailed}
+	{@const ready = !profile.tournamentsLoading && !failed && rows.length > 0}
 	{@const shown = filterByTimeControl(rows, timeControl)}
 	{#if ready}
 		<div class="mb-4 flex justify-start">
@@ -120,8 +121,7 @@
 			tournaments={shown}
 			memberId={profile.memberId}
 			loading={profile.tournamentsLoading}
-			progress={profile.tournamentsProgress}
-			failed={profile.gamesFailed}
+			{failed}
 		/>
 	{/if}
 {/snippet}

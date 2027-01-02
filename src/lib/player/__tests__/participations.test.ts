@@ -183,7 +183,7 @@ describe('building the history list', () => {
 			ME,
 			lookup({ 10: older, 20: newer })
 		);
-		expect(rows.map((r) => r.tournament.name)).toEqual(['Newer', 'Older']);
+		expect(rows.map((r) => r.tournamentName)).toEqual(['Newer', 'Older']);
 	});
 
 	it('marks a team event as one', () => {
@@ -205,7 +205,7 @@ describe('building the history list', () => {
 			lookup({ 10: played, 20: upcoming })
 		);
 		expect(rows[0]).toMatchObject({
-			tournament: expect.objectContaining({ name: 'Upcoming' }),
+			tournamentName: 'Upcoming',
 			isUpcoming: true,
 			gameCount: 0,
 			wins: 0,

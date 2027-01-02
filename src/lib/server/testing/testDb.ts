@@ -21,5 +21,7 @@ await migrate(db, { migrationsFolder: 'drizzle/migrations' });
 
 /** Empty every table, for a clean slate between tests in one file. */
 export async function resetDb(): Promise<void> {
-	await db.execute(sql`TRUNCATE data_refresh, setting RESTART IDENTITY CASCADE`);
+	await db.execute(
+		sql`TRUNCATE data_refresh, setting, archived_group, archived_tournament RESTART IDENTITY CASCADE`
+	);
 }

@@ -1,4 +1,14 @@
-import { boolean, jsonb, pgTable, serial, text, timestamp } from 'drizzle-orm/pg-core';
+import {
+	boolean,
+	index,
+	integer,
+	jsonb,
+	pgTable,
+	serial,
+	text,
+	timestamp
+} from 'drizzle-orm/pg-core';
+import type { TournamentDto } from '@msvens/schack-se-sdk';
 
 export * from './auth-schema';
 
@@ -22,3 +32,27 @@ export const setting = pgTable('setting', {
 	value: jsonb('value').notNull(),
 	updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
 });
+
+/**
+ * SSF tournaments that are safely over (`isArchivable` in `$lib/server/ssf/policy.ts`), kept so SSF
+ * is asked for each once, restarts and deploys included. A copy of SSF's answer, never edited: the
+ * admin's "clear tournament" deletes the row, and the next lookup asks SSF again.
+ */
+export const archivedTournament = pgTable('archived_tournament', {
+	/** SSF's tournament id. */
+	id: integer('id').primaryKey(),
+	data: jsonb('data').$type<TournamentDto>().notNull(),
+	fetchedAt: timestamp('fetched_at', { withTimezone: true }).notNull().defaultNow()
+});
+
+/** Which archived tournament each group belongs to, since most lookups come by group id. */
+export const archivedGroup = pgTable(
+	'archived_group',
+	{
+		groupId: integer('group_id').primaryKey(),
+		tournamentId: integer('tournament_id')
+			.notNull()
+			.references(() => archivedTournament.id, { onDelete: 'cascade' })
+	},
+	(table) => [index('archived_group_tournament_idx').on(table.tournamentId)]
+);

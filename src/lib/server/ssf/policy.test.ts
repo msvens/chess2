@@ -1,6 +1,15 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import { TTL, playerTtl, resultsTtl, ruleFor, statusTtl, tournamentTtl } from './policy';
+import { getTournamentStatus, type TournamentDto } from '@msvens/schack-se-sdk';
+import {
+	TTL,
+	isArchivable,
+	playerTtl,
+	resultsTtl,
+	ruleFor,
+	statusTtl,
+	tournamentTtl
+} from './policy';
 
 describe('ruleFor', () => {
 	it('accepts every GET endpoint the SDK emits', () => {
@@ -121,5 +130,70 @@ describe('tournamentTtl', () => {
 
 	it('goes by the status for anything not finished, whatever its end date says', () => {
 		expect(tournamentTtl('ongoing', '2025-11-15', now)).toBe(TTL.ongoingTournament);
+	});
+});
+
+describe('isArchivable', () => {
+	const now = new Date('2027-01-10T12:00:00');
+
+	/** A tournament with one group and its rounds, on the given dates. */
+	const tournament = (
+		dates: { start: string; end: string; groupStart?: string; groupEnd?: string },
+		roundDates: string[] = []
+	) =>
+		({
+			id: 1,
+			start: dates.start,
+			end: dates.end,
+			rootClasses: [
+				{
+					groups: [
+						{
+							id: 10,
+							start: dates.groupStart ?? dates.start,
+							end: dates.groupEnd ?? dates.end,
+							tournamentRounds: roundDates.map((roundDate, i) => ({
+								roundNumber: i + 1,
+								roundDate
+							}))
+						}
+					],
+					subClasses: []
+				}
+			]
+		}) as unknown as TournamentDto;
+
+	it('takes a tournament that ended over 30 days ago', () => {
+		expect(isArchivable(tournament({ start: '2025-09-19', end: '2025-09-21' }), now)).toBe(true);
+	});
+
+	it('leaves out one that ended 29 days ago', () => {
+		expect(isArchivable(tournament({ start: '2026-12-10', end: '2026-12-11' }), now)).toBe(false);
+	});
+
+	it("repairs a group end typed before its start from the group's rounds", () => {
+		// Played three weeks ago; the group's end was entered a year too early.
+		const typo = tournament(
+			{ start: '2026-12-20', end: '2026-12-21', groupStart: '2026-12-20', groupEnd: '2025-12-21' },
+			['2026-12-20', '2026-12-21']
+		);
+		expect(isArchivable(typo, now)).toBe(false);
+	});
+
+	it('goes by every group, not the tournament dates alone', () => {
+		// Finished, but its group was played three weeks ago, long after the tournament's dates.
+		const moved = tournament({
+			start: '2025-11-01',
+			end: '2025-11-02',
+			groupStart: '2026-12-18',
+			groupEnd: '2026-12-19'
+		});
+		expect(getTournamentStatus(moved, now)).toBe('finished');
+		expect(tournamentTtl('finished', moved.end, now)).toBe(TTL.archived);
+		expect(isArchivable(moved, now)).toBe(false);
+	});
+
+	it('leaves out a tournament with no dates', () => {
+		expect(isArchivable(tournament({ start: '', end: '' }), now)).toBe(false);
 	});
 });

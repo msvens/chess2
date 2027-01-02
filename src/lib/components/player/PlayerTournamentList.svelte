@@ -23,9 +23,7 @@
 		/** Whose history this is; the score links to their games in the group. */
 		memberId?: number | null;
 		loading?: boolean;
-		/** While loading: tournaments fetched so far, once their number is known. */
-		progress?: { done: number; total: number };
-		/** The games-derived data could not be fetched; the rows cannot be built. */
+		/** The games or the history could not be fetched; the rows cannot be built. */
 		failed?: boolean;
 	}
 
@@ -33,15 +31,13 @@
 		tournaments,
 		memberId = null,
 		loading = false,
-		progress,
 		failed = false
 	}: PlayerTournamentListProps = $props();
 
 	let t = $derived(getTranslation(language.current).pages.playerDetail.tournamentHistory);
 	let locale = $derived(localeOf(language.current));
 
-	const groupHref = (row: TournamentParticipation) =>
-		`/results/${row.tournament.id}/${row.groupId}`;
+	const groupHref = (row: TournamentParticipation) => `/results/${row.tournamentId}/${row.groupId}`;
 
 	const scoreHref = (row: TournamentParticipation) =>
 		memberId === null ? groupHref(row) : `${groupHref(row)}/${memberId}`;
@@ -49,13 +45,7 @@
 
 {#if loading}
 	<div class="py-8 text-center">
-		<div class="text-fg-muted">
-			{progress && progress.total > 0
-				? t.loadingProgress
-						.replace('{done}', String(progress.done))
-						.replace('{total}', String(progress.total))
-				: t.loading}
-		</div>
+		<div class="text-fg-muted">{t.loading}</div>
 	</div>
 {:else if failed}
 	<div class="py-8 text-center">
@@ -67,7 +57,7 @@
 	</div>
 {:else}
 	<div class="text-xs">
-		{#each tournaments as row, index (`${row.tournament.id}-${row.groupId}`)}
+		{#each tournaments as row, index (`${row.tournamentId}-${row.groupId}`)}
 			<!-- Two links, not one: the name opens the group, the score opens this
 			     player's games in it. The highlight only ties the row together. -->
 			<div
@@ -78,14 +68,13 @@
 				<div class="flex items-start justify-between">
 					<div class="flex flex-1 flex-col gap-0">
 						<h3 class="text-xs font-medium text-fg">
-							<Link href={groupHref(row)} color="inherit">{row.tournament.name}</Link>
+							<Link href={groupHref(row)} color="inherit">{row.tournamentName}</Link>
 						</h3>
 						<div class="flex flex-wrap gap-x-4 gap-y-0.5 text-xs text-fg-muted">
 							{#if row.groupLabel}<span>{row.groupLabel}</span>{/if}
 							<span>{formatApiDayRange(row.groupStartDate, row.groupEndDate, locale)}</span>
 							<!-- Desktop only: on a phone the city pushes many rows to a third line. -->
-							{#if row.tournament.city}<span class="hidden md:inline">{row.tournament.city}</span
-								>{/if}
+							{#if row.city}<span class="hidden md:inline">{row.city}</span>{/if}
 						</div>
 					</div>
 					<div class="ml-4 flex-shrink-0 text-right">
